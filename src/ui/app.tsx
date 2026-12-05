@@ -7,7 +7,7 @@ import { dayOf } from "../core/score";
 import type { Bank } from "../core/types";
 import unit14 from "../../packs/cia-part-2-unit-14.json";
 import { load, openQuestionFile, saveStudy } from "../store";
-import { FileButton, Icon, IconButton } from "./parts";
+import { Bloom, FileButton, Icon, IconButton } from "./parts";
 
 const pack = unit14 as Pack;
 const letter = (i: number) => "ABCDEFGH"[i];
@@ -80,13 +80,15 @@ function Home({ bank, study, onStart, onBank }: { bank: Bank | null; study: Stud
                 <span class="muted">{pack.subject} · {unit}</span>
                 <h1>Study Studio</h1>
             </div>
-            <section class="hero">
-                <div class="stack">
-                    <span class="muted">Today</span>
-                    <span class="huge">{today}<small class="big"> / {DAILY_GOAL}</small></span>
-                    <span class="muted">{today >= DAILY_GOAL ? "Goal reached. Nice work." : "rounds. Each is a few quick cards, then one question."}</span>
+            <section class="hero home-hero">
+                <div class="row" style={{ alignItems: "center" }}>
+                    <GoalRing done={today} />
+                    <div class="stack" style={{ flex: 1, gap: "6px" }}>
+                        <span class="big">{today >= DAILY_GOAL ? "Goal reached" : today === 0 ? "Ready when you are" : `${DAILY_GOAL - today} to go`}</span>
+                        <span class="muted">Each round: 4 quick cards, then one exam question.</span>
+                        <span class="streak"><Glyph d={FLAME} />{streak(study, now)} day streak</span>
+                    </div>
                 </div>
-                <div class="key"><span>{streak(study, now)} day streak</span></div>
                 {bank !== null && next !== null && (
                     <button class="main" onClick={onStart}>{today >= DAILY_GOAL ? "One more round" : today === 0 ? "Start" : "Next round"}</button>
                 )}
@@ -110,9 +112,13 @@ function Home({ bank, study, onStart, onBank }: { bank: Bank | null; study: Stud
                 {pack.topics.map((t) => {
                     const [label, tone] = STATE_LABEL[topicState(study, t.topic, now)];
                     return (
-                        <div class="stack" key={t.topic} style={{ justifyContent: "center", gap: "6px" }}>
-                            <div class="row"><b>{t.topic}</b><span class={`pill ${tone}`}>{label}</span></div>
-                            {label === "Weak" && <span class="muted">Study its cards in Flashcard Studio too.</span>}
+                        <div class="topic-row" key={t.topic}>
+                            <span class={`dot ${tone}`} />
+                            <div class="stack" style={{ flex: 1 }}>
+                                <b>{t.topic}</b>
+                                {label === "Weak" && <span class="muted">Study its cards in Flashcard Studio too.</span>}
+                            </div>
+                            <span class={`pill ${tone}`}>{label}</span>
                         </div>
                     );
                 })}
@@ -121,10 +127,22 @@ function Home({ bank, study, onStart, onBank }: { bank: Bank | null; study: Stud
     );
 }
 
-const KIND: Record<CardKind, string> = { explain: "Quick idea", myth: "Myth or fact?", pick: "Pick one", scenario: "What would you do?", spot: "Spot the gap" };
+const KIND: Record<CardKind, { label: string; icon: string }> = {
+    explain: { label: "Quick idea", icon: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" },
+    myth: { label: "Myth or fact?", icon: "M12 4v16M8 20h8M5 8h14M5 8l-3 6a3 3 0 0 0 6 0zM19 8l-3 6a3 3 0 0 0 6 0z" },
+    pick: { label: "Pick one", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01" },
+    scenario: { label: "What would you do?", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z" },
+    spot: { label: "Spot the gap", icon: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5" },
+};
 const MODE = { new: "New topic", angle: "Another angle", review: "Quick review" };
+const Glyph = ({ d }: { d: string }) => (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round"><path d={d} /></svg>
+);
+const TICK = "m5 12.5 4.5 4.5L19 7.5";
+const CROSS = "M6 6l12 12M18 6 6 18";
 
-/** Full-screen cards, one under the next. The next card appears only once this one is answered. */
+/** Full-screen cards, one under the next, with a bar per card like stories. The next card appears once this one is answered. */
 function Feed({ round, onDone, onClose }: { round: Round; onDone: () => void; onClose: () => void }) {
     const [picks, setPicks] = useState<number[]>([]);
     const slides = useRef<(HTMLElement | null)[]>([]);
@@ -132,44 +150,61 @@ function Feed({ round, onDone, onClose }: { round: Round; onDone: () => void; on
     const goTo = (i: number) => slides.current[i]?.scrollIntoView({ behavior: "smooth" });
     return (
         <div class="feed">
-            <div class="feed-top">
-                <IconButton name="close" label="Close" onClick={onClose} />
-                <span class="pill ok">{MODE[round.mode]}</span>
-            </div>
+            <header class="feed-top">
+                <div class="segments" aria-label={`${picks.length} of ${round.cards.length} cards answered`}>
+                    {round.cards.map((c, i) => <i key={c.id} class={i < picks.length ? "done" : i === picks.length ? "here" : ""} />)}
+                </div>
+                <div class="row">
+                    <IconButton name="close" label="Close" onClick={onClose} />
+                    <span class="mode">{MODE[round.mode]}</span>
+                </div>
+            </header>
             {shown.map((card, i) => (
                 <section class="slide" key={card.id} ref={(el) => { slides.current[i] = el; }}>
-                    <span class="muted">{round.topic.topic} · card {i + 1} of {round.cards.length}</span>
-                    <FeedCard card={card} pick={picks[i]} onPick={(p) => {
+                    <FeedCard card={card} topic={round.topic.topic} pick={picks[i]} onPick={(p) => {
                         if (picks[i] !== undefined) return;
                         setPicks([...picks, p]);
-                        if (i + 1 < round.cards.length) setTimeout(() => goTo(i + 1), 900);
+                        if (i + 1 < round.cards.length) setTimeout(() => goTo(i + 1), 1400);
                     }} />
                     {picks[i] !== undefined && (i + 1 < round.cards.length
-                        ? <button class="plain with-icon" onClick={() => goTo(i + 1)}>Next card<span class="up"><Icon name="next" /></span></button>
-                        : <button class="main" onClick={onDone}>Question time</button>)}
+                        ? <button class="next-card" onClick={() => goTo(i + 1)}>Next card<span class="up"><Icon name="next" /></span></button>
+                        : <button class="main go" onClick={onDone}>Question time<Icon name="next" /></button>)}
                 </section>
             ))}
         </div>
     );
 }
 
-function FeedCard({ card, pick, onPick }: { card: Card; pick: number | undefined; onPick: (i: number) => void }) {
+function FeedCard({ card, topic, pick, onPick }: { card: Card; topic: string; pick: number | undefined; onPick: (i: number) => void }) {
     const graded = card.kind !== "explain";
     const done = pick !== undefined;
+    const right = pick === card.answer;
+    const kind = KIND[card.kind];
     return (
-        <article class={`card feed-card kind-${card.kind}`}>
-            <span class="pill">{KIND[card.kind]}</span>
+        <article class={`feed-card kind-${card.kind}`}>
+            <div class="row">
+                <span class="kind"><span class="glyph"><Glyph d={kind.icon} /></span>{kind.label}</span>
+            </div>
+            <span class="topic-line">{topic}</span>
             <h1>{card.prompt}</h1>
+            <div class="grow" />
             <div class={card.choices.length === 2 ? "pair" : "options"}>
                 {card.choices.map((text, i) => {
-                    const mark = !done || !graded ? "" : i === card.answer ? "right" : i === pick ? "wrong" : "";
-                    return <button class={`option ${mark}`} key={i} aria-pressed={pick === i} disabled={done} onClick={() => onPick(i)}>{text}</button>;
+                    const mark = !done || !graded ? "" : i === card.answer ? "right" : i === pick ? "wrong" : "dim";
+                    return (
+                        <button class={`choice ${mark}`} key={i} aria-pressed={pick === i} disabled={done} onClick={() => onPick(i)}>
+                            <span>{text}</span>
+                            {mark === "right" && <Glyph d={TICK} />}
+                            {mark === "wrong" && <Glyph d={CROSS} />}
+                        </button>
+                    );
                 })}
             </div>
             {done && (
-                <p class={`note ${!graded ? "" : pick === card.answer ? "good" : "bad"}`}>
-                    {graded && <b>{pick === card.answer ? "Yes! " : "Not quite. "}</b>}{card.why}
-                </p>
+                <div class={`reveal ${!graded ? "" : right ? "good" : "bad"}`}>
+                    {graded && <b class="verdict"><Glyph d={right ? TICK : CROSS} />{right ? "Correct" : "Not quite"}</b>}
+                    <p>{card.why}</p>
+                </div>
             )}
         </article>
     );
@@ -192,7 +227,7 @@ function Check({ round, onAnswer, onNext }: {
                 : "Next: a new topic.";
     return (
         <main class="page">
-            <div class="row"><span class="pill ok">One question</span><span class="muted">{round.topic.topic}</span></div>
+            <div class="stack" style={{ gap: "10px" }}><span class="mode" style={{ alignSelf: "flex-start" }}>One question</span><span class="topic-line">{round.topic.topic}</span></div>
             <section class="card question">
                 <h1>{q.text}</h1>
                 <div class="options">
@@ -230,19 +265,43 @@ function Check({ round, onAnswer, onNext }: {
 function Done({ study, onMore, onHome }: { study: Study; onMore: () => void; onHome: () => void }) {
     const now = Date.now();
     const today = study.results.filter((r) => dayOf(r.at) === dayOf(now));
+    const right = today.filter((r) => r.right).length;
     return (
         <main class="page">
-            <section class="hero">
+            <section class="hero result done-hero">
+                <Bloom total={Math.max(today.length, DAILY_GOAL)} marks={today.map((r) => r.right)} />
+                <span class="muted">Today's goal</span>
                 <span class="huge">Done</span>
-                <div class="stack">
-                    <span class="big">{today.length} rounds today</span>
-                    <span class="muted">{today.filter((r) => r.right).length} of {today.length} questions right · {streak(study, now)} day streak</span>
-                </div>
-                <span class="muted">That's today's goal. Short and often beats long and rare.</span>
+                <span class="muted">Short and often beats long and rare.</span>
             </section>
+            <div class="tiles">
+                <div><b>{today.length}</b>rounds</div>
+                <div><b>{right}<small> / {today.length}</small></b>right</div>
+                <div><b>{streak(study, now)}</b>day streak</div>
+            </div>
             <div class="grow" />
             <button class="main" onClick={onHome}>Home</button>
             <button class="plain" onClick={onMore}>One more round</button>
         </main>
+    );
+}
+
+const FLAME = "M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 1.6 1 2.6 2 3 0-3 .5-5.5.5-8z";
+
+/** Today's rounds as five arcs around the count. */
+function GoalRing({ done }: { done: number }) {
+    const r = 34;
+    const arc = (2 * Math.PI * r) / DAILY_GOAL;
+    return (
+        <div class="ring">
+            <svg viewBox="0 0 80 80" aria-hidden="true">
+                {Array.from({ length: DAILY_GOAL }, (_, i) => (
+                    <circle key={i} cx="40" cy="40" r={r} fill="none" stroke-width="7" stroke-linecap="round"
+                        class={i < done ? "on" : ""} stroke-dasharray={`${arc - 7} ${2 * Math.PI * r}`}
+                        transform={`rotate(${-90 + (i * 360) / DAILY_GOAL + 6} 40 40)`} />
+                ))}
+            </svg>
+            <span><b>{done}</b><small>/{DAILY_GOAL}</small></span>
+        </div>
     );
 }
