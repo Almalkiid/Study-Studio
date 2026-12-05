@@ -138,7 +138,7 @@ function Home({ bank, study, pack, onPlay, onBank, onPack, onStudy }: {
                 <FileButton id="pack" accept=".json" class="main" onFiles={([file]) => void (async () => {
                     const read = readPackFile(await file.text());
                     if ("problem" in read) return setOpened({ text: read.problem, ok: false });
-                    await savePack(read.pack);
+                    try { await savePack(read.pack); } catch { return setOpened({ text: "Could not keep the pack on this device.", ok: false }); }
                     onPack(read.pack);
                     setOpened({ text: `Opened ${read.pack.subject}: ${read.pack.topics.length} topics.`, ok: true });
                 })()}>Open a study pack</FileButton>

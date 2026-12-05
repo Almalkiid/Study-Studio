@@ -63,6 +63,8 @@ describe("checking a card pack", () => {
         for (const pack of packs) expect(checkPack(pack)).toEqual([]);
         const keys = packs.flatMap((pk) => pk.topics.map((t) => `${t.unit}\n${t.topic}`));
         expect(new Set(keys).size).toBe(keys.length);
+        const read = readPackFile(JSON.stringify(packs));
+        expect("pack" in read).toBe(true);
     });
 });
 
@@ -87,6 +89,14 @@ describe("opening a pack file", () => {
         expect(readPackFile("42")).toEqual(notPack);
         expect(readPackFile("[]")).toEqual(notPack);
         expect(readPackFile(JSON.stringify({ subject: "X", topics: [{ unit: "u" }] }))).toEqual(notPack);
+        expect(readPackFile(JSON.stringify({ subject: "X", topics: [{ unit: "u", topic: "t", cards: [{}] }] }))).toEqual(notPack);
+        const noChoices = valid();
+        delete (noChoices.topics[0].cards[0] as Partial<Card>).choices;
+        expect(readPackFile(JSON.stringify(noChoices))).toEqual(notPack);
+    });
+    it("refuses a card id used in two packs of one file", () => {
+        const second = { ...other(), topics: [{ ...topic("Plums", "a"), unit: "Study Unit 2: Fruit" }] };
+        expect(readPackFile(JSON.stringify([valid(), second]))).toEqual({ problem: "a1: id used twice" });
     });
 });
 

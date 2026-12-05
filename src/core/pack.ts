@@ -69,12 +69,17 @@ export function joinPacks(packs: Pack[]): Pack {
     return { subject: packs[0].subject, source: packs.find((p) => p.source)?.source, topics: packs.flatMap((p) => p.topics) };
 }
 
-const isTopic = (t: unknown): boolean => {
-    const topic = t as TopicPack;
-    return typeof topic?.unit === "string" && typeof topic.topic === "string" && Array.isArray(topic.cards)
-        && topic.cards.every((c) => c !== null && typeof c === "object");
+const isCard = (c: unknown): c is Card => {
+    const card = c as Card;
+    return card !== null && typeof card === "object" && typeof card.id === "string" && typeof card.kind === "string"
+        && typeof card.prompt === "string" && typeof card.why === "string" && typeof card.answer === "number"
+        && Array.isArray(card.choices) && card.choices.every((x) => typeof x === "string");
 };
-const isPack = (p: unknown): boolean => {
+const isTopic = (t: unknown): t is TopicPack => {
+    const topic = t as TopicPack;
+    return typeof topic?.unit === "string" && typeof topic.topic === "string" && Array.isArray(topic.cards) && topic.cards.every(isCard);
+};
+const isPack = (p: unknown): p is Pack => {
     const pack = p as Pack;
     return typeof pack?.subject === "string" && Array.isArray(pack.topics) && pack.topics.length > 0 && pack.topics.every(isTopic);
 };
@@ -96,6 +101,11 @@ export function readPackFile(text: string): { pack: Pack } | { problem: string }
         const key = `${t.unit}\n${t.topic}`;
         if (seen.has(key)) return { problem: `${t.topic} is in the file twice.` };
         seen.add(key);
+    }
+    const ids = new Set<string>();
+    for (const c of pack.topics.flatMap((t) => t.cards)) {
+        if (ids.has(c.id)) return { problem: `${c.id}: id used twice` };
+        ids.add(c.id);
     }
     return { pack };
 }
