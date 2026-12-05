@@ -52,6 +52,18 @@
           "prompt": "Electronic workpapers mean the old rules about logical structure no longer apply.",
           "choices": ["Myth", "Fact"], "answer": 0,
           "why": "Software adds auto-indexing, links and version control, but the files still need a clear, logical story."
+        },
+        {
+          "id": "u14a-9", "kind": "explain",
+          "prompt": "Every file follows one map: A planning, B fieldwork by audit area, C findings, D reporting. A code like B-2-a tells you exactly where you are.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "The same index runs through the whole engagement, so anyone can find anything. Electronic files do the same job with folders and naming rules."
+        },
+        {
+          "id": "u14a-10", "kind": "explain", "angle": true,
+          "prompt": "Cross-references are the threads between workpapers: a reference on one page points to the evidence on another. The chief audit executive sets the house style: headers, templates and names.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Threads let a reviewer follow the trail fast. Templates keep everyone's work consistent, but they should support judgment, not replace it."
         }
       ]
     },
@@ -106,6 +118,30 @@
           "prompt": "You find 2 exceptions. What does the workpaper need?",
           "choices": ["Expected vs found, impact, root cause and management's response", "Just the count of 2", "A note to discuss later"], "answer": 0,
           "why": "Every exception needs what should have been, what was, why it happened, its impact and management's reply."
+        },
+        {
+          "id": "u14b-9", "kind": "explain",
+          "prompt": "Complete means someone else could redo your test. Write down the population and how you checked it was complete, how you chose the sample, the actual steps, the criteria and the results.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Not just \"see audit program step 4\": write the steps. And wherever you used judgment, write down why."
+        },
+        {
+          "id": "u14b-10", "kind": "explain",
+          "prompt": "Good evidence is relevant, reliable and enough. On reliability: outside sources beat inside ones, originals beat copies, and seeing it yourself beats being told.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "\"Enough\" depends on risk and materiality, not on page count. When evidence is weak, find something that backs it up."
+        },
+        {
+          "id": "u14b-11", "kind": "explain", "angle": true,
+          "prompt": "Three checks of a finished file. Redo: could another auditor repeat it? Conclusion: does the evidence support it? Story: does the file read as one clear story?",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Common gaps: tests with no exceptions left undocumented, vague wording, and conclusions with no clear link to their evidence."
+        },
+        {
+          "id": "u14b-12", "kind": "explain", "angle": true,
+          "prompt": "Electronic evidence needs its own proof. A report: its settings, date, source system and who ran it. A data extract: the query, plus a reconciliation to the system's totals.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Screenshots need the path or address and a visible date and time. Save the script and the frozen dataset so the analysis can be run again."
         }
       ]
     },
@@ -160,6 +196,24 @@
           "prompt": "A finding draws on 4 different workpapers. How does a reviewer see that they add up?",
           "choices": ["A summary workpaper that brings them together", "By guessing", "By rereading everything"], "answer": 0,
           "why": "Summary workpapers show how separate pieces of evidence combine to support one finding."
+        },
+        {
+          "id": "u14c-9", "kind": "explain",
+          "prompt": "Results are built like a pyramid: evidence, then test results, then findings, then area conclusions, then the overall opinion. Each level must show what it stands on.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Example: 15 of 50 orders lack approval (test result), so 30% lack approval (finding), so approval controls are ineffective (area), so procurement controls need improvement (opinion)."
+        },
+        {
+          "id": "u14c-10", "kind": "explain",
+          "prompt": "Every finding is a chain: the criteria (what should be), the condition (what is), the comparison, the impact and the root cause. The recommendation then fixes the cause.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "A clear chain from standard to evidence to conclusion is what gets management to accept a finding. A weak chain starts arguments."
+        },
+        {
+          "id": "u14c-11", "kind": "explain", "angle": true,
+          "prompt": "Be specific. Point to the exact workpaper and item, not \"see Section B\", and give the numbers: 15 of 50 orders, 30%, against a 5% tolerance.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Vague or bulk references suggest vague thinking. Specific links let a reviewer check a finding in seconds."
         }
       ]
     },
@@ -214,6 +268,24 @@
           "prompt": "Some files earn a longer life: big fraud findings, high-risk areas, and first-time complex audits worth learning from.",
           "choices": ["Got it", "Say more"], "answer": 0,
           "why": "Significance, likely future reference and knowledge value can all justify keeping files past the minimum."
+        },
+        {
+          "id": "u14d-9", "kind": "explain",
+          "prompt": "How long to keep workpapers depends on laws, regulations and your own policy. When several apply, keep them for the longest one.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Example: 5 years under state law, 7 under Sarbanes-Oxley and 10 in the EU means keeping them for 10 years."
+        },
+        {
+          "id": "u14d-10", "kind": "explain",
+          "prompt": "Three things can stretch the period: a legal hold, which pauses normal disposal until it is lifted; external auditors relying on your work; and files worth keeping to learn from.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Work with legal counsel on holds. A hold overrides the normal schedule and is lifted once the risk is resolved."
+        },
+        {
+          "id": "u14d-11", "kind": "explain", "angle": true,
+          "prompt": "Keeping files too long has costs too: storage, privacy rules such as GDPR that limit keeping personal data, and old formats nobody can open any more.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "So plan it: convert closed files to a lasting format such as PDF/A, keep the metadata, and dispose of expired files on a documented schedule."
         }
       ]
     }
