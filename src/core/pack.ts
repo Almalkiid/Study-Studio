@@ -12,6 +12,8 @@ export interface Card {
     why: string;
     /** Another way into the topic, for after an unsure or wrong answer */
     angle?: boolean;
+    /** The source page this card's fact comes from */
+    page?: number;
 }
 
 export interface TopicPack {
@@ -23,6 +25,8 @@ export interface TopicPack {
 
 export interface Pack {
     subject: string;
+    /** The book the pages refer to, such as "HOCK" */
+    source?: string;
     topics: TopicPack[];
 }
 
@@ -54,6 +58,7 @@ export function checkPack(value: unknown): string[] {
             if (c.kind === "myth" && c.choices.join() !== MYTH.join()) problems.push(`${c.id}: a myth card's choices are Myth, Fact`);
             if (c.prompt.length > 200) problems.push(`${c.id}: prompt is over 200 characters`);
             if (c.why.length > 240) problems.push(`${c.id}: why is over 240 characters`);
+            if (c.page !== undefined && !(Number.isInteger(c.page) && c.page > 0)) problems.push(`${c.id}: page is not a page number`);
         }
     }
     return problems;
