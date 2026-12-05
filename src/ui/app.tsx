@@ -132,37 +132,44 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }
                     })()}>Choose file</FileButton>
                 </section>
             ) : <SagaMap bank={bank} study={study} pack={pack} onPlay={onPlay} />}
-            <section class="card">
-                <div class="stack"><h2>Your study pack</h2>
-                    <span class="muted">Open a study pack file (.json) to change the cards you study.</span></div>
+            <section class="card files">
+                <div class="stack"><h2>Your files</h2>
+                    <span class="muted">Your cards and your progress live on this device. Keep a copy somewhere safe.</span></div>
                 {opened !== null && <p class={opened.ok ? "note" : "note bad"}>{opened.text}</p>}
-                <FileButton id="pack" accept=".json" class="main" onFiles={([file]) => void (async () => {
-                    const read = readPackFile(await file.text());
-                    if ("problem" in read) return setOpened({ text: read.problem, ok: false });
-                    try { await savePack(read.pack); } catch { return setOpened({ text: "Could not keep the pack on this device.", ok: false }); }
-                    onPack(read.pack);
-                    setOpened({ text: `Opened ${read.pack.subject}: ${read.pack.topics.length} topics.`, ok: true });
-                })()}>Open a study pack</FileButton>
-            </section>
-            <section class="card">
-                <div class="stack"><h2>Your progress</h2>
-                    <span class="muted">Save a copy to keep it safe, or bring one back after moving to a new phone or browser.</span></div>
                 {restored !== null && <p class={restored.ok ? "note" : "note bad"}>{restored.text}</p>}
-                <button class="main" onClick={() => void saveFile(`Study Studio progress ${localDate(now)}.json`, progressFile(study, now))}>
-                    Back up my progress
-                </button>
-                <FileButton id="restore" accept=".json" class="main" onFiles={([file]) => void (async () => {
-                    const backup = readProgressFile(await file.text());
-                    if (backup === null) return setRestored({ text: "That is not a Study Studio backup.", ok: false });
-                    const merged = mergeStudy(study, backup);
-                    onStudy(merged);
-                    const added = merged.results.length - study.results.length;
-                    setRestored({ text: `Restored: ${added} ${added === 1 ? "answer" : "answers"} added.`, ok: true });
-                })()}>Restore from a backup</FileButton>
+                <div class="file-tiles">
+                    <FileButton id="pack" accept=".json" class="tile tile-green" onFiles={([file]) => void (async () => {
+                        const read = readPackFile(await file.text());
+                        if ("problem" in read) return setOpened({ text: read.problem, ok: false });
+                        try { await savePack(read.pack); } catch { return setOpened({ text: "Could not keep the pack on this device.", ok: false }); }
+                        onPack(read.pack);
+                        setOpened({ text: `Opened ${read.pack.subject}: ${read.pack.topics.length} topics.`, ok: true });
+                    })()}><Tile icon="book" title="Open a study pack" hint="Load the cards you study" /></FileButton>
+                    <button class="tile tile-blue" onClick={() => void saveFile(`Study Studio progress ${localDate(now)}.json`, progressFile(study, now))}>
+                        <Tile icon="save" title="Back up my progress" hint="Save a copy to Files or Drive" />
+                    </button>
+                    <FileButton id="restore" accept=".json" class="tile tile-orange" onFiles={([file]) => void (async () => {
+                        const backup = readProgressFile(await file.text());
+                        if (backup === null) return setRestored({ text: "That is not a Study Studio backup.", ok: false });
+                        const merged = mergeStudy(study, backup);
+                        onStudy(merged);
+                        const added = merged.results.length - study.results.length;
+                        setRestored({ text: `Restored: ${added} ${added === 1 ? "answer" : "answers"} added.`, ok: true });
+                    })()}><Tile icon="restore" title="Restore from a backup" hint="Bring back a saved copy" /></FileButton>
+                </div>
             </section>
         </main>
     );
 }
+
+/** One row of the files card: a coloured coin, what it does, and a chevron. */
+const Tile = ({ icon, title, hint }: { icon: "book" | "save" | "restore"; title: string; hint: string }) => (
+    <>
+        <span class="coin"><Icon name={icon} /></span>
+        <span class="stack tile-text"><b>{title}</b><span class="muted">{hint}</span></span>
+        <span class="chev"><Icon name="next" /></span>
+    </>
+);
 
 const WORLD_ICON = "M3 20h18M5 20V9l4-3 4 3v11M13 20v-7l3-2 3 2v7M8 12h2M8 16h2";
 const TOWER = "M6 21V9h12v12M4 9h16M7 9V5h2v2h2V5h2v2h2V5h2v4M10 21v-4a2 2 0 0 1 4 0v4";
@@ -407,7 +414,7 @@ function Done({ study, onMore, onHome }: { study: Study; onMore: () => void; onH
                 <span class="huge">Done</span>
                 <span class="muted">Short and often beats long and rare.</span>
             </section>
-            <div class="tiles">
+            <div class="file-tiles">
                 <div><b>{today.length}</b>rounds</div>
                 <div><b>{right}<small> / {today.length}</small></b>right</div>
                 <div><b>{streak(study, now)}</b>day streak</div>
