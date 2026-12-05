@@ -1,0 +1,2 @@
+# Agent instructions
+Read README and docs before changes. Work one dependency-aware milestone at a time. Keep domain independent of UI/providers. No arbitrary AI code execution, mandatory backend, copyrighted fixtures or secrets. Test every behavioral change. Run typecheck, lint, unit and relevant browser tests; report actual outcomes and blockers. Ask before scope expansion or contract changes. Record decisions and acceptance evidence.
