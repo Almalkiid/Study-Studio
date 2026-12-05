@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { checkPack, type Card, type Pack } from "../src/core/pack";
+import { checkPack, joinPacks, readPackFile, type Card, type Pack } from "../src/core/pack";
 
 const card = (id: string, more: Partial<Card> = {}): Card =>
     ({ id, kind: "pick", prompt: "Which?", choices: ["A", "B"], answer: 0, why: "Because.", ...more });
@@ -63,6 +63,30 @@ describe("checking a card pack", () => {
         for (const pack of packs) expect(checkPack(pack)).toEqual([]);
         const keys = packs.flatMap((pk) => pk.topics.map((t) => `${t.unit}\n${t.topic}`));
         expect(new Set(keys).size).toBe(keys.length);
+    });
+});
+
+describe("opening a pack file", () => {
+    const other = (): Pack => ({ subject: "CIA Part 2", source: "HOCK", topics: [{ ...topic("Plums", "m"), unit: "Study Unit 2: Fruit" }] });
+    it("reads one pack or a list of packs and joins them", () => {
+        expect(readPackFile(JSON.stringify(valid()))).toEqual({ pack: valid() });
+        const joined = readPackFile(JSON.stringify([valid(), other()]));
+        expect(joined).toEqual({ pack: { subject: "CIA Part 2", source: "HOCK", topics: [...valid().topics, ...other().topics] } });
+        expect(joinPacks([valid(), other()]).source).toBe("HOCK");
+    });
+    it("refuses a pack with problems, a mix of subjects, or a topic twice", () => {
+        const bad = valid();
+        bad.topics[0].cards[0].answer = 5;
+        expect(readPackFile(JSON.stringify(bad))).toEqual({ problem: "a1: answer is not one of the choices" });
+        expect(readPackFile(JSON.stringify([valid(), { ...other(), subject: "CIA Part 3" }]))).toEqual({ problem: "Every pack in the file must be the same subject." });
+        expect(readPackFile(JSON.stringify([valid(), valid()]))).toEqual({ problem: "Apples is in the file twice." });
+    });
+    it("refuses JSON that is not a pack", () => {
+        const notPack = { problem: "That is not a study pack." };
+        expect(readPackFile("not json")).toEqual(notPack);
+        expect(readPackFile("42")).toEqual(notPack);
+        expect(readPackFile("[]")).toEqual(notPack);
+        expect(readPackFile(JSON.stringify({ subject: "X", topics: [{ unit: "u" }] }))).toEqual(notPack);
     });
 });
 
