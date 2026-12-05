@@ -9,9 +9,9 @@ Study Studio transforms learning sources into adaptive, source-grounded micro-le
 ## How it works
 One round takes about 2 minutes:
 
-1. **Feed:** 4 short cards on one topic. Each asks you to tap an answer (myth or fact, pick one, spot the gap, what would you do), then shows a 2-line why.
+1. **Learn:** a new topic opens with 2 short explanation cards, then 2 cards that ask you something (myth or fact, pick one, spot the gap, what would you do). Each answer shows a 2-line why.
 2. **Check:** 1 exam question from your own question bank, answered as Sure or Unsure.
-3. **Adapt:** right and sure moves to a new topic, and it comes back for review in 3 days. Unsure or wrong gives the same topic from another angle, then a different question. Wrong twice marks the topic weak.
+3. **Adapt:** right and sure moves to a new topic. It comes back after 3 days as a review: 2 question cards, no explanation. Unsure or wrong gives 1 new explanation and 1 question card on the same topic, then a different exam question. Wrong twice marks the topic weak.
 
 A daily goal of 5 rounds ends with "Done for today", so it never becomes endless scrolling.
 
