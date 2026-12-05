@@ -9,6 +9,7 @@ import type { Bank, Question } from "../core/types";
 import unit14 from "../../packs/cia-part-2-unit-14.json";
 import { load, openQuestionFile, saveStudy } from "../store";
 import { Bloom, FileButton, Icon, IconButton } from "./parts";
+import { Scenery } from "./scenery";
 
 const pack = unit14 as Pack;
 const letter = (i: number) => "ABCDEFGH"[i];
@@ -123,39 +124,28 @@ function Home({ bank, study, onPlay, onBank }: { bank: Bank | null; study: Study
 const WORLD_ICON = "M3 20h18M5 20V9l4-3 4 3v11M13 20v-7l3-2 3 2v7M8 12h2M8 16h2";
 const TOWER = "M6 21V9h12v12M4 9h16M7 9V5h2v2h2V5h2v2h2V5h2v4M10 21v-4a2 2 0 0 1 4 0v4";
 const CROWN = "M3 8l4 4 5-7 5 7 4-4-2 11H5zM5 21h14";
-const LOCK = "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5zM12 15v2";
 const STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z";
+const REPEAT = "M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5";
 const SHIFT = [0, 1, 2, 1, 0, -1, -2, -1];
+const WORLD_LAND = ["Forest", "Coast", "Highlands"];
 const shortUnit = (unit: string) => unit.replace(/^Study Unit (\d+): /, "Unit $1 · ");
 
 /** The path: worlds (sections), areas (units) with their stages (topics) and a boss, a tower per world, the castle last. */
 function SagaMap({ bank, study, onPlay }: { bank: Bank; study: Study; onPlay: (n: MapNode) => void }) {
-    const [toast, setToast] = useState("");
+    const [open, setOpen] = useState<string | null>(null);
     const now = Date.now();
     const nodes = buildMap(bank, pack);
     const status = statusOf(nodes, study, now);
     useEffect(() => { document.querySelector(".node.current")?.scrollIntoView({ block: "center" }); }, []);
-    useEffect(() => {
-        if (toast === "") return;
-        const t = setTimeout(() => setToast(""), 2600);
-        return () => clearTimeout(t);
-    }, [toast]);
-    const tap = (n: MapNode) => {
-        const st = status.get(n.id)!;
-        if (!n.playable) setToast(n.unit === null ? "Opens once its units have cards." : `Cards for ${shortUnit(n.unit).split(" · ")[0]} are coming.`);
-        else if (!st.unlocked) setToast("Pass the stop before it first.");
-        else onPlay(n);
-    };
     const worlds = [...new Set(nodes.map((n) => n.world))];
     return (
-        <div class="saga">
+        <div class="saga" onClick={(e) => { if (!(e.target as Element).closest(".stop")) setOpen(null); }}>
             {![...status.values()].some((st) => st.current) && (
                 <p class="note centred">You've cleared every stop that has cards. The next units' cards are on the way. Stages that glow are due for review.</p>
             )}
             {worlds.map((w) => {
                 const own = nodes.filter((n) => n.world === w);
-                const playable = own.filter((n) => n.playable);
-                const passed = playable.filter((n) => status.get(n.id)!.passed).length;
+                const passed = own.filter((n) => n.playable && status.get(n.id)!.passed).length;
                 const stars = own.reduce((sum, n) => sum + status.get(n.id)!.stars, 0);
                 let lastUnit: string | null = null;
                 return (
@@ -163,7 +153,7 @@ function SagaMap({ bank, study, onPlay }: { bank: Bank; study: Study; onPlay: (n
                         <header class="world-banner">
                             <span class="glyph"><Glyph d={WORLD_ICON} /></span>
                             <div class="stack" style={{ gap: "2px", flex: 1 }}>
-                                <span class="topic-line">World {w + 1}</span>
+                                <span class="topic-line">World {w + 1} · {WORLD_LAND[w % 3]}</span>
                                 <b>{own[0].worldName}</b>
                             </div>
                             <span class="world-count">{passed}/{own.length}<small><Glyph d={STAR} />{stars}</small></span>
@@ -174,21 +164,43 @@ function SagaMap({ bank, study, onPlay }: { bank: Bank; study: Study; onPlay: (n
                                 const area = n.unit !== null && n.unit !== lastUnit;
                                 if (n.unit !== null) lastUnit = n.unit;
                                 const state = !n.playable ? "soon" : st.current ? "current" : st.passed ? "passed" : st.unlocked ? "open" : "locked";
-                                const label = n.kind === "boss" ? "Boss" : n.kind === "tower" ? "World tower" : n.kind === "castle" ? "Final castle" : n.topicName;
+                                const shift = SHIFT[i % SHIFT.length];
+                                const side = shift > 0 || (shift === 0 && i % 16 < 8) ? "left" : "right";
+                                const title = n.kind === "boss" ? `Boss · ${shortUnit(n.unit!).split(" · ")[0]}` : n.kind === "tower" ? `World tower · ${n.worldName}`
+                                    : n.kind === "castle" ? "Final castle · Mock exam" : `Stage ${n.number} · ${n.topicName}`;
+                                const icon = state === "locked" || state === "soon" ? (n.kind === "stage" ? STAR : n.kind === "castle" ? CROWN : TOWER)
+                                    : n.kind === "castle" ? CROWN : n.kind !== "stage" ? TOWER : st.due ? REPEAT : STAR;
                                 return (
                                     <div key={n.id} class="stop-wrap">
                                         {area && <div class="area"><span>{shortUnit(n.unit!)}</span></div>}
                                         {n.kind === "castle" && <div class="area"><span>The final exam</span></div>}
-                                        <div class="stop" style={{ transform: `translateX(${SHIFT[i % SHIFT.length] * 46}px)` }}>
-                                            {st.current && <span class="start-bubble">{n.kind === "stage" ? "Start" : "Take it"}</span>}
-                                            <button class={`node ${n.kind} ${state}${st.due ? " due" : ""}`} aria-label={`${label}${st.passed ? ", passed" : ""}`} onClick={() => tap(n)}>
-                                                {n.kind === "stage" ? (state === "locked" ? <Glyph d={LOCK} /> : <b>{n.number}</b>)
-                                                    : <Glyph d={n.kind === "castle" ? CROWN : TOWER} />}
+                                        <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>
+                                        {i % 3 === 0 && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
+                                        <div class={`stop${open === n.id ? " opened" : ""}`} style={{ transform: `translateX(${shift * 48}px)` }}>
+                                            {st.current && open !== n.id && <span class="start-bubble">{n.kind === "stage" ? "Start" : "Take it"}</span>}
+                                            <button class={`node ${n.kind} ${state}${st.due ? " due" : ""}`} aria-label={title} aria-expanded={open === n.id}
+                                                onClick={() => setOpen(open === n.id ? null : n.id)}>
+                                                <span class="face"><Glyph d={icon} /></span>
                                             </button>
                                             {n.kind === "stage" && st.passed && (
                                                 <span class="stars">{[1, 2, 3].map((k) => <i key={k} class={k <= st.stars ? "on" : ""}><Glyph d={STAR} /></i>)}</span>
                                             )}
-                                            <span class="stop-label">{state === "soon" && n.kind === "stage" ? "Cards coming" : label}</span>
+                                            {open === n.id && (
+                                                <div class={`pop ${state}`} role="dialog" aria-label={title}>
+                                                    <b>{title}</b>
+                                                    <span class="muted">
+                                                        {state === "soon" ? (n.unit === null ? "Opens once every unit before it has cards." : "Its cards are coming.")
+                                                            : state === "locked" ? "Locked. Pass the stop before it first."
+                                                                : n.kind === "stage" ? (st.due ? "Review due: keep its third star." : st.passed ? `Passed with ${st.stars} of 3 stars. Play it again any time.` : "Guess, learn, then one exam question.")
+                                                                    : n.kind === "boss" ? "5 mixed questions from this unit. 4 right to pass."
+                                                                        : n.kind === "tower" ? "Mixed questions from the whole world. 80% to pass."
+                                                                            : "100 questions weighted like the real exam. 75% to pass."}
+                                                    </span>
+                                                    {(state === "current" || state === "passed" || state === "open") && (
+                                                        <button class="main" onClick={() => onPlay(n)}>{n.kind === "stage" ? (st.passed ? "Practise again" : "Start") : st.passed ? "Take it again" : "Take it"}</button>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 );
@@ -197,7 +209,6 @@ function SagaMap({ bank, study, onPlay }: { bank: Bank; study: Study; onPlay: (n
                     </section>
                 );
             })}
-            {toast !== "" && <div class="toast" role="status">{toast}</div>}
         </div>
     );
 }
