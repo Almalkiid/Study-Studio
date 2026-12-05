@@ -63,3 +63,49 @@ export function checkPack(value: unknown): string[] {
     }
     return problems;
 }
+
+/** Several packs of one subject joined into one: the first subject, the first source found, every topic. */
+export function joinPacks(packs: Pack[]): Pack {
+    return { subject: packs[0].subject, source: packs.find((p) => p.source)?.source, topics: packs.flatMap((p) => p.topics) };
+}
+
+const isCard = (c: unknown): c is Card => {
+    const card = c as Card;
+    return card !== null && typeof card === "object" && typeof card.id === "string" && typeof card.kind === "string"
+        && typeof card.prompt === "string" && typeof card.why === "string" && typeof card.answer === "number"
+        && Array.isArray(card.choices) && card.choices.every((x) => typeof x === "string");
+};
+const isTopic = (t: unknown): t is TopicPack => {
+    const topic = t as TopicPack;
+    return typeof topic?.unit === "string" && typeof topic.topic === "string" && Array.isArray(topic.cards) && topic.cards.every(isCard);
+};
+const isPack = (p: unknown): p is Pack => {
+    const pack = p as Pack;
+    return typeof pack?.subject === "string" && Array.isArray(pack.topics) && pack.topics.length > 0 && pack.topics.every(isTopic);
+};
+
+/** Opens a pack file: one pack or a list of packs of one subject. The first problem, in plain words, if it cannot be used. */
+export function readPackFile(text: string): { pack: Pack } | { problem: string } {
+    let value: unknown;
+    try { value = JSON.parse(text); } catch { return { problem: "That is not a study pack." }; }
+    const packs = Array.isArray(value) ? value : [value];
+    if (packs.length === 0 || !packs.every(isPack)) return { problem: "That is not a study pack." };
+    for (const p of packs as Pack[]) {
+        const problems = checkPack(p);
+        if (problems.length > 0) return { problem: problems[0] };
+    }
+    if (new Set((packs as Pack[]).map((p) => p.subject)).size > 1) return { problem: "Every pack in the file must be the same subject." };
+    const pack = joinPacks(packs as Pack[]);
+    const seen = new Set<string>();
+    for (const t of pack.topics) {
+        const key = `${t.unit}\n${t.topic}`;
+        if (seen.has(key)) return { problem: `${t.topic} is in the file twice.` };
+        seen.add(key);
+    }
+    const ids = new Set<string>();
+    for (const c of pack.topics.flatMap((t) => t.cards)) {
+        if (ids.has(c.id)) return { problem: `${c.id}: id used twice` };
+        ids.add(c.id);
+    }
+    return { pack };
+}
