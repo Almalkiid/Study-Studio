@@ -1,0 +1,92 @@
+import type { Card, Pack, TopicPack } from "./pack";
+import { dayOf } from "./score";
+import type { Bank, Question } from "./types";
+
+/** The answer to a round's one check question. */
+export interface CheckResult {
+    topic: string;
+    questionId: string;
+    right: boolean;
+    sure: boolean;
+    at: number;
+}
+
+export interface Study {
+    /** One per finished round, oldest first */
+    results: CheckResult[];
+    /** Card ids in the order they were shown */
+    shown: string[];
+}
+
+export type Mode = "new" | "angle" | "review";
+
+export interface Round {
+    topic: TopicPack;
+    mode: Mode;
+    cards: Card[];
+    /** null when no question bank is loaded */
+    question: Question | null;
+}
+
+export type TopicState = "new" | "learning" | "known" | "due" | "weak";
+
+export const DAILY_GOAL = 5;
+const REVIEW_AFTER = 3 * 86_400_000;
+type Random = () => number;
+
+export const emptyStudy = (): Study => ({ results: [], shown: [] });
+
+/**
+ * Where a topic stands, from its last check answers. Right and sure makes it known, and due for review three days
+ * later. Two wrong in a row makes it weak. Anything else is still being learned.
+ */
+export function topicState(study: Study, topic: string, now: number): TopicState {
+    const own = study.results.filter((r) => r.topic === topic);
+    const last = own.at(-1);
+    if (last === undefined) return "new";
+    if (last.right && last.sure) return now - last.at >= REVIEW_AFTER ? "due" : "known";
+    if (!last.right && own.length >= 2 && !own[own.length - 2].right) return "weak";
+    return "learning";
+}
+
+const ORDER: TopicState[] = ["due", "learning", "new", "weak"];
+
+/** The next round, or null when every topic is known and none is due. A topic the bank cannot check is left out. */
+export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round | null {
+    const usable = pack.topics.filter((t) => bank === null || questionsFor(bank, t).length > 0);
+    for (const state of ORDER) {
+        const topic = usable.find((t) => topicState(study, t.topic, now) === state);
+        if (topic === undefined) continue;
+        const normal = topic.cards.filter((c) => c.angle !== true);
+        const angle = topic.cards.filter((c) => c.angle === true);
+        const mode: Mode = state === "due" ? "review" : state === "new" ? "new" : "angle";
+        const cards = mode === "new" ? normal : leastSeen(mode === "review" ? normal : angle, study, 2);
+        return { topic, mode, cards, question: bank === null ? null : pickCheck(bank, topic, study, random) };
+    }
+    return null;
+}
+
+/** Cards never shown come first, then those shown longest ago, keeping the pack's order. */
+function leastSeen(cards: Card[], study: Study, count: number): Card[] {
+    const last = (c: Card) => study.shown.lastIndexOf(c.id);
+    return cards.map((c, i) => ({ c, i, seen: last(c) })).sort((a, b) => a.seen - b.seen || a.i - b.i).slice(0, count).map((x) => x.c);
+}
+
+const questionsFor = (bank: Bank, topic: TopicPack) => bank.questions.filter((q) => q.topic === topic.topic && q.unit === topic.unit);
+
+/** A question on the topic not used before, else the one used longest ago. null when the bank has none. */
+export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Random = Math.random): Question | null {
+    const all = questionsFor(bank, topic);
+    if (all.length === 0) return null;
+    const used = new Map(study.results.map((r) => [r.questionId, r.at]));
+    const fresh = all.filter((q) => !used.has(q.id));
+    if (fresh.length > 0) return fresh[Math.floor(random() * fresh.length)];
+    return all.reduce((a, b) => (used.get(b.id)! < used.get(a.id)! ? b : a));
+}
+
+export const finishRound = (study: Study, round: Round, result: CheckResult): Study => ({
+    results: [...study.results, result],
+    shown: [...study.shown, ...round.cards.map((c) => c.id)],
+});
+
+export const roundsToday = (study: Study, now: number) => study.results.filter((r) => dayOf(r.at) === dayOf(now)).length;
