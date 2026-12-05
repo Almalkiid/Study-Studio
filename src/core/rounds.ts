@@ -64,13 +64,16 @@ export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: numb
 }
 
 /**
- * Explain first, then ask. A new topic: 2 explanations, then 2 questions. Another angle: 1 new explanation, then 1 question.
- * A review tests memory, so it is 2 questions and no explanation.
+ * A new topic: a guess first (asking before teaching helps that point stick), then 2 explanations, then 1 more question.
+ * Another angle: 1 new explanation, then 1 question. A review tests memory, so it is 2 questions and no explanation.
  */
 function cardsFor(topic: TopicPack, mode: Mode, study: Study): Card[] {
     const pick = (angle: boolean, explain: boolean) =>
         topic.cards.filter((c) => (c.angle === true) === angle && (c.kind === "explain") === explain);
-    if (mode === "new") return [...pick(false, true).slice(0, 2), ...pick(false, false).slice(0, 2)];
+    if (mode === "new") {
+        const [guess, after] = pick(false, false);
+        return [guess, ...pick(false, true).slice(0, 2), after];
+    }
     if (mode === "angle") return [...leastSeen(pick(true, true), study, 1), ...leastSeen(pick(true, false), study, 1)];
     return leastSeen(pick(false, false), study, 2);
 }

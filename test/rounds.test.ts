@@ -27,11 +27,11 @@ function play(study: Study, right: boolean, sure: boolean, at: number): Study {
 }
 
 describe("choosing the next round", () => {
-    it("opens a new topic with its two explanations, then two question cards and one of its questions", () => {
+    it("opens a new topic with a guess, then its two explanations, then one more question card and one of its questions", () => {
         const round = nextRound(pack, bank, emptyStudy(), NOON, first())!;
         expect(round.mode).toBe("new");
         expect(round.topic.topic).toBe("Apples");
-        expect(round.cards.map((c) => c.id)).toEqual(["A1", "A2", "A3", "A4"]);
+        expect(round.cards.map((c) => c.id)).toEqual(["A3", "A1", "A2", "A4"]);
         expect(round.question?.topic).toBe("Apples");
     });
     it("right and sure moves on to a new topic", () => {
