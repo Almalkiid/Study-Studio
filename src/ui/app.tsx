@@ -227,7 +227,7 @@ function Check({ round, onAnswer, onNext }: {
                 : "Next: a new topic.";
     return (
         <main class="page">
-            <div class="stack" style={{ gap: "10px" }}><span class="mode" style={{ alignSelf: "flex-start" }}>One question</span><span class="topic-line">{round.topic.topic}</span></div>
+            <div class="stack check-head" style={{ gap: "10px" }}><span class="mode">One question</span><span class="topic-line">{round.topic.topic}</span></div>
             <section class="card question">
                 <h1>{q.text}</h1>
                 <div class="options">
@@ -250,12 +250,12 @@ function Check({ round, onAnswer, onNext }: {
                     <button class="main" disabled={chosen === null} onClick={() => setAfter(onAnswer(round, right, sure))}>Check</button>
                 </div>
                 : <>
-                    <p class={`note ${right ? "good" : "bad"}`}>
+                    <p class={`note centred ${right ? "good" : "bad"}`}>
                         <b>{right ? (sure ? "Right!" : "Right, but you weren't sure.") : `Not this time. You chose ${letter(chosen!)}.`}</b>
                         {!right && ` The answer is ${letter(q.answer)}: ${q.options[q.answer]}`}
                     </p>
-                    <section class="card"><p>{q.explanation}</p></section>
-                    <p class="note">{whatNext}</p>
+                    <section class="card"><p class="explain">{q.explanation}</p></section>
+                    <p class="note centred">{whatNext}</p>
                     <div class="foot"><button class="main" onClick={() => onNext(after)}>Continue</button></div>
                 </>}
         </main>

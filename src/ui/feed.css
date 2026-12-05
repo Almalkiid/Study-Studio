@@ -94,3 +94,13 @@
 .option.right { border-color: var(--green); background: var(--green-soft); color: var(--green-ink); }
 .option.wrong { border-color: #e5484d; background: var(--red-soft); color: var(--red-ink); }
 .option:disabled { cursor: default; }
+
+/* Text alignment: short text centred, long explanations justified */
+.feed-card { text-align: center; }
+.feed-card .row { justify-content: center; }
+.choice, .pair .choice { justify-content: center; text-align: center; }
+.reveal { align-items: center; text-align: center; }
+.check-head { align-items: center; text-align: center; }
+.question h1 { text-align: center; }
+.note.centred { text-align: center; }
+.explain { text-align: justify; hyphens: auto; }
