@@ -1,13 +1,15 @@
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
+import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, statusOf } from "../core/map";
 import type { Card, CardKind, Pack } from "../core/pack";
-import { DAILY_GOAL, finishRound, nextRound, type Round, roundsToday, type Study, topicState, type TopicState } from "../core/rounds";
-import { dayOf } from "../core/score";
-import type { Bank } from "../core/types";
+import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, stageRound, type Study, topicState } from "../core/rounds";
+import { dayOf, examScore } from "../core/score";
+import type { Bank, Question } from "../core/types";
 import unit14 from "../../packs/cia-part-2-unit-14.json";
 import { load, openQuestionFile, saveStudy } from "../store";
 import { Bloom, FileButton, Icon, IconButton } from "./parts";
+import { Scenery } from "./scenery";
 
 const pack = unit14 as Pack;
 const letter = (i: number) => "ABCDEFGH"[i];
@@ -17,46 +19,60 @@ export function mount(root: Element) {
 }
 
 type Screen =
-    | { name: "home" }
+    | { name: "map" }
     | { name: "feed"; round: Round }
     | { name: "check"; round: Round }
+    | { name: "exam"; node: MapNode; questions: Question[] }
+    | { name: "exam-done"; node: MapNode; result: ExamResult }
     | { name: "done" };
 
 function App() {
     const [data, setData] = useState<{ bank: Bank | null; study: Study } | null>(null);
-    const [screen, setScreen] = useState<Screen>({ name: "home" });
+    const [screen, setScreen] = useState<Screen>({ name: "map" });
     useEffect(() => { void load().then(setData); }, []);
-    useEffect(() => scrollTo(0, 0), [screen]);
+    useEffect(() => { if (screen.name !== "map") scrollTo(0, 0); }, [screen]);
     if (data === null) return null;
     const { bank, study } = data;
+    const keep = (next: Study) => {
+        setData({ bank, study: next });
+        void saveStudy(next);
+    };
 
-    const start = () => {
-        const round = nextRound(pack, bank, study, Date.now());
-        setScreen(round === null ? { name: "home" } : { name: "feed", round });
+    const play = (node: MapNode) => {
+        if (bank === null) return;
+        if (node.kind === "stage") setScreen({ name: "feed", round: stageRound(node.topic!, bank, study, Date.now()) });
+        else setScreen({ name: "exam", node, questions: pickExam(bank, node, study) });
+    };
+    const playCurrent = () => {
+        if (bank === null) return setScreen({ name: "map" });
+        const nodes = buildMap(bank, pack);
+        const status = statusOf(nodes, study, Date.now());
+        const node = nodes.find((n) => status.get(n.id)?.current);
+        if (node === undefined) setScreen({ name: "map" });
+        else play(node);
     };
     const finish = (round: Round, right: boolean, sure: boolean) => {
         const next = finishRound(study, round, { topic: round.topic.topic, questionId: round.question!.id, right, sure, at: Date.now() });
-        setData({ bank, study: next });
-        void saveStudy(next);
+        keep(next);
         return next;
     };
-    if (screen.name === "feed") return <Feed round={screen.round} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={() => setScreen({ name: "home" })} />;
+    const toMap = () => setScreen({ name: "map" });
+
+    if (screen.name === "feed") return <Feed round={screen.round} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={toMap} />;
     if (screen.name === "check") {
         return <Check round={screen.round} onAnswer={finish}
-            onNext={(after) => (roundsToday(after, Date.now()) === DAILY_GOAL ? setScreen({ name: "done" }) : startFrom(after))} />;
+            onNext={(after) => setScreen(roundsToday(after, Date.now()) === DAILY_GOAL ? { name: "done" } : { name: "map" })} />;
     }
-    if (screen.name === "done") return <Done study={study} onMore={start} onHome={() => setScreen({ name: "home" })} />;
-    return <Home bank={bank} study={study} onStart={start} onBank={(b) => setData({ bank: b, study })} />;
-
-    function startFrom(after: Study) {
-        const round = nextRound(pack, bank, after, Date.now());
-        setScreen(round === null ? { name: "home" } : { name: "feed", round });
+    if (screen.name === "exam") {
+        return <Exam node={screen.node} questions={screen.questions} onClose={toMap} onFinish={(result) => {
+            keep(finishExam(study, result));
+            setScreen({ name: "exam-done", node: screen.node, result });
+        }} />;
     }
+    if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} onMap={toMap} onAgain={() => play(screen.node)} />;
+    if (screen.name === "done") return <Done study={study} onMore={playCurrent} onHome={toMap} />;
+    return <Home bank={bank} study={study} onPlay={play} onBank={(b) => setData({ bank: b, study })} />;
 }
-
-const STATE_LABEL: Record<TopicState, [string, string]> = {
-    new: ["New", ""], learning: ["Learning", "ok"], known: ["Known", "good"], due: ["Review due", "ok"], weak: ["Weak", "low"],
-};
 
 /** Days in a row with a finished round. Today does not break it until it is over. */
 function streak(study: Study, now: number): number {
@@ -68,16 +84,14 @@ function streak(study: Study, now: number): number {
     return count;
 }
 
-function Home({ bank, study, onStart, onBank }: { bank: Bank | null; study: Study; onStart: () => void; onBank: (b: Bank) => void }) {
+function Home({ bank, study, onPlay, onBank }: { bank: Bank | null; study: Study; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void }) {
     const [notice, setNotice] = useState("");
     const now = Date.now();
     const today = roundsToday(study, now);
-    const next = nextRound(pack, bank, study, now);
-    const unit = pack.topics[0].unit.replace(/^Study Unit (\d+): /, "Unit $1 · ");
     return (
-        <main class="page">
+        <main class="page map-page">
             <div class="stack">
-                <span class="muted">{pack.subject} · {unit}</span>
+                <span class="muted">{pack.subject}</span>
                 <h1>Study Studio</h1>
             </div>
             <section class="hero home-hero">
@@ -85,20 +99,16 @@ function Home({ bank, study, onStart, onBank }: { bank: Bank | null; study: Stud
                     <GoalRing done={today} />
                     <div class="stack" style={{ flex: 1, gap: "6px" }}>
                         <span class="big">{today >= DAILY_GOAL ? "Goal reached" : today === 0 ? "Ready when you are" : `${DAILY_GOAL - today} to go`}</span>
-                        <span class="muted">Each round: 4 quick cards, then one exam question.</span>
+                        <span class="muted">Today's goal: 5 stages. Pass each one to open the next.</span>
                         <span class="streak"><Glyph d={FLAME} />{streak(study, now)} day streak</span>
                     </div>
                 </div>
-                {bank !== null && next !== null && (
-                    <button class="main" onClick={onStart}>{today >= DAILY_GOAL ? "One more round" : today === 0 ? "Start" : "Next round"}</button>
-                )}
-                {bank !== null && next === null && <span class="muted">Every topic is known. Reviews come back 3 days after each.</span>}
             </section>
-            {bank === null && (
+            {bank === null ? (
                 <section class="card">
                     <span class="emblem"><Icon name="file" /></span>
                     <div class="stack"><h2>Open your question file</h2>
-                        <span class="muted">The check questions come from your own bank: Test Prep Studio's question file (.json).</span></div>
+                        <span class="muted">The map and its exams come from your own bank: Test Prep Studio's question file (.json).</span></div>
                     {notice !== "" && <p class="note bad">{notice}</p>}
                     <FileButton id="bank" accept=".json" class="main" onFiles={([file]) => void (async () => {
                         const b = await openQuestionFile(await file.text());
@@ -106,24 +116,100 @@ function Home({ bank, study, onStart, onBank }: { bank: Bank | null; study: Stud
                         else onBank(b);
                     })()}>Choose file</FileButton>
                 </section>
-            )}
-            <h2>Topics</h2>
-            <section class="card list">
-                {pack.topics.map((t) => {
-                    const [label, tone] = STATE_LABEL[topicState(study, t.topic, now)];
-                    return (
-                        <div class="topic-row" key={t.topic}>
-                            <span class={`dot ${tone}`} />
-                            <div class="stack" style={{ flex: 1 }}>
-                                <b>{t.topic}</b>
-                                {label === "Weak" && <span class="muted">Study its cards in Flashcard Studio too.</span>}
-                            </div>
-                            <span class={`pill ${tone}`}>{label}</span>
-                        </div>
-                    );
-                })}
-            </section>
+            ) : <SagaMap bank={bank} study={study} onPlay={onPlay} />}
         </main>
+    );
+}
+
+const WORLD_ICON = "M3 20h18M5 20V9l4-3 4 3v11M13 20v-7l3-2 3 2v7M8 12h2M8 16h2";
+const TOWER = "M6 21V9h12v12M4 9h16M7 9V5h2v2h2V5h2v2h2V5h2v4M10 21v-4a2 2 0 0 1 4 0v4";
+const CROWN = "M3 8l4 4 5-7 5 7 4-4-2 11H5zM5 21h14";
+const STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z";
+const REPEAT = "M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5";
+const SHIFT = [0, 1, 2, 1, 0, -1, -2, -1];
+const WORLD_LAND = ["Forest", "Coast", "Highlands"];
+const shortUnit = (unit: string) => unit.replace(/^Study Unit (\d+): /, "Unit $1 · ");
+
+/** The path: worlds (sections), areas (units) with their stages (topics) and a boss, a tower per world, the castle last. */
+function SagaMap({ bank, study, onPlay }: { bank: Bank; study: Study; onPlay: (n: MapNode) => void }) {
+    const [open, setOpen] = useState<string | null>(null);
+    const now = Date.now();
+    const nodes = buildMap(bank, pack);
+    const status = statusOf(nodes, study, now);
+    useEffect(() => { document.querySelector(".node.current")?.scrollIntoView({ block: "center" }); }, []);
+    const worlds = [...new Set(nodes.map((n) => n.world))];
+    return (
+        <div class="saga" onClick={(e) => { if (!(e.target as Element).closest(".stop")) setOpen(null); }}>
+            {![...status.values()].some((st) => st.current) && (
+                <p class="note centred">You've cleared every stop that has cards. The next units' cards are on the way. Stages that glow are due for review.</p>
+            )}
+            {worlds.map((w) => {
+                const own = nodes.filter((n) => n.world === w);
+                const passed = own.filter((n) => n.playable && status.get(n.id)!.passed).length;
+                const stars = own.reduce((sum, n) => sum + status.get(n.id)!.stars, 0);
+                let lastUnit: string | null = null;
+                return (
+                    <section class={`world world-${w % 3}`} key={w}>
+                        <header class="world-banner">
+                            <span class="glyph"><Glyph d={WORLD_ICON} /></span>
+                            <div class="stack" style={{ gap: "2px", flex: 1 }}>
+                                <span class="topic-line">World {w + 1} · {WORLD_LAND[w % 3]}</span>
+                                <b>{own[0].worldName}</b>
+                            </div>
+                            <span class="world-count">{passed}/{own.length}<small><Glyph d={STAR} />{stars}</small></span>
+                        </header>
+                        <div class="path">
+                            {own.map((n, i) => {
+                                const st = status.get(n.id)!;
+                                const area = n.unit !== null && n.unit !== lastUnit;
+                                if (n.unit !== null) lastUnit = n.unit;
+                                const state = !n.playable ? "soon" : st.current ? "current" : st.passed ? "passed" : st.unlocked ? "open" : "locked";
+                                const shift = SHIFT[i % SHIFT.length];
+                                const side = shift > 0 || (shift === 0 && i % 16 < 8) ? "left" : "right";
+                                const title = n.kind === "boss" ? `Boss · ${shortUnit(n.unit!).split(" · ")[0]}` : n.kind === "tower" ? `World tower · ${n.worldName}`
+                                    : n.kind === "castle" ? "Final castle · Mock exam" : `Stage ${n.number} · ${n.topicName}`;
+                                const icon = state === "locked" || state === "soon" ? (n.kind === "stage" ? STAR : n.kind === "castle" ? CROWN : TOWER)
+                                    : n.kind === "castle" ? CROWN : n.kind !== "stage" ? TOWER : st.due ? REPEAT : STAR;
+                                return (
+                                    <div key={n.id} class="stop-wrap">
+                                        {area && <div class="area"><span>{shortUnit(n.unit!)}</span></div>}
+                                        {n.kind === "castle" && <div class="area"><span>The final exam</span></div>}
+                                        <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>
+                                        {i % 3 === 0 && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
+                                        <div class={`stop${open === n.id ? " opened" : ""}`} style={{ transform: `translateX(${shift * 48}px)` }}>
+                                            {st.current && open !== n.id && <span class="start-bubble">{n.kind === "stage" ? "Start" : "Take it"}</span>}
+                                            <button class={`node ${n.kind} ${state}${st.due ? " due" : ""}`} aria-label={title} aria-expanded={open === n.id}
+                                                onClick={() => setOpen(open === n.id ? null : n.id)}>
+                                                <span class="face"><Glyph d={icon} /></span>
+                                            </button>
+                                            {n.kind === "stage" && st.passed && (
+                                                <span class="stars">{[1, 2, 3].map((k) => <i key={k} class={k <= st.stars ? "on" : ""}><Glyph d={STAR} /></i>)}</span>
+                                            )}
+                                            {open === n.id && (
+                                                <div class={`pop ${state}`} role="dialog" aria-label={title}>
+                                                    <b>{title}</b>
+                                                    <span class="muted">
+                                                        {state === "soon" ? (n.unit === null ? "Opens once every unit before it has cards." : "Its cards are coming.")
+                                                            : state === "locked" ? "Locked. Pass the stop before it first."
+                                                                : n.kind === "stage" ? (st.due ? "Review due: keep its third star." : st.passed ? `Passed with ${st.stars} of 3 stars. Play it again any time.` : "Guess, learn, then one exam question.")
+                                                                    : n.kind === "boss" ? "5 mixed questions from this unit. 4 right to pass."
+                                                                        : n.kind === "tower" ? "Mixed questions from the whole world. 80% to pass."
+                                                                            : "100 questions weighted like the real exam. 75% to pass."}
+                                                    </span>
+                                                    {(state === "current" || state === "passed" || state === "open") && (
+                                                        <button class="main" onClick={() => onPlay(n)}>{n.kind === "stage" ? (st.passed ? "Practise again" : "Start") : st.passed ? "Take it again" : "Take it"}</button>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+                );
+            })}
+        </div>
     );
 }
 
@@ -220,11 +306,9 @@ function Check({ round, onAnswer, onNext }: {
     const q = round.question!;
     const right = chosen === q.answer;
     const state = after === null ? null : topicState(after, round.topic.topic, Date.now());
-    const next = after === null ? null : nextRound(pack, null, after, Date.now());
-    const whatNext = state === "weak" ? "Marked weak. Moving on, and it will come back later."
-        : state === "known" ? "Known. It comes back for a quick review in 3 days."
-            : next?.topic.topic === round.topic.topic ? "Next: the same topic from another angle, then a different question."
-                : "Next: a new topic.";
+    const whatNext = right && sure ? "Stage passed. The next stop on the map is open, and this one comes back for review in 3 days."
+        : state === "weak" ? "Marked weak. Play this stage again: each time brings a new angle and a different question."
+            : "Not passed yet. Play this stage again for another angle and a different question.";
     return (
         <main class="page">
             <div class="stack check-head" style={{ gap: "10px" }}><span class="mode">One question</span><span class="topic-line">{round.topic.topic}</span></div>
@@ -256,7 +340,7 @@ function Check({ round, onAnswer, onNext }: {
                     </p>
                     <section class="card"><p class="explain">{q.explanation}</p></section>
                     <p class="note centred">{whatNext}</p>
-                    <div class="foot"><button class="main" onClick={() => onNext(after)}>Continue</button></div>
+                    <div class="foot"><button class="main" onClick={() => onNext(after)}>Back to the map</button></div>
                 </>}
         </main>
     );
@@ -303,5 +387,95 @@ function GoalRing({ done }: { done: number }) {
             </svg>
             <span><b>{done}</b><small>/{DAILY_GOAL}</small></span>
         </div>
+    );
+}
+
+const EXAM_NAME = { boss: "Boss", tower: "World tower", castle: "Final castle", stage: "Stage" };
+
+/** A boss, tower or castle: mixed exam questions one at a time, each marked straight away with its explanation. */
+function Exam({ node, questions, onClose, onFinish }: {
+    node: MapNode; questions: Question[]; onClose: () => void; onFinish: (r: ExamResult) => void;
+}) {
+    const [index, setIndex] = useState(0);
+    const [chosen, setChosen] = useState<number | null>(null);
+    const [checked, setChecked] = useState(false);
+    const [answers, setAnswers] = useState<ExamResult["answers"]>([]);
+    const [started] = useState(Date.now());
+    const q = questions[index];
+    const right = chosen === q.answer;
+    const last = index === questions.length - 1;
+    const minutes = Math.floor((Date.now() - started) / 60_000);
+    const check = () => {
+        setChecked(true);
+        setAnswers([...answers, { id: q.id, topic: q.topic, right }]);
+    };
+    const next = () => {
+        if (last) return onFinish({ id: node.id, at: Date.now(), answers });
+        setIndex(index + 1);
+        setChosen(null);
+        setChecked(false);
+        scrollTo(0, 0);
+    };
+    return (
+        <main class="page">
+            <header class="exam-top">
+                <IconButton name="close" label="Leave" onClick={onClose} />
+                <span class="mode">{EXAM_NAME[node.kind]} · {index + 1} of {questions.length}</span>
+                <span class="muted">{node.kind === "castle" ? `${minutes} of 120 min` : `${answers.filter((a) => a.right).length} right`}</span>
+            </header>
+            <div class="segments exam-bar">{questions.map((x, i) => <i key={x.id} class={i < answers.length ? (answers[i].right ? "done" : "miss") : i === index ? "here" : ""} />)}</div>
+            <div class="stack check-head" style={{ gap: "10px" }}><span class="topic-line">{q.topic}</span></div>
+            <section class="card question">
+                <h1>{q.text}</h1>
+                <div class="options">
+                    {q.options.map((text, i) => {
+                        const mark = !checked ? "" : i === q.answer ? "right" : i === chosen ? "wrong" : "";
+                        return (
+                            <button class={`option ${mark}`} key={i} aria-pressed={chosen === i} disabled={checked} onClick={() => setChosen(i)}>
+                                <span>{letter(i)}</span><span>{text}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </section>
+            {!checked
+                ? <div class="foot"><button class="main" disabled={chosen === null} onClick={check}>Check</button></div>
+                : <>
+                    <p class={`note centred ${right ? "good" : "bad"}`}><b>{right ? "Right!" : `Not this time. The answer is ${letter(q.answer)}.`}</b></p>
+                    <section class="card"><p class="explain">{q.explanation}</p></section>
+                    <div class="foot"><button class="main" onClick={next}>{last ? "See the result" : "Next question"}</button></div>
+                </>}
+        </main>
+    );
+}
+
+/** The result of a boss, tower or castle: passed or not, the score, and the topics to play again. */
+function ExamDone({ bank, node, result, onMap, onAgain }: { bank: Bank; node: MapNode; result: ExamResult; onMap: () => void; onAgain: () => void }) {
+    const right = result.answers.filter((a) => a.right).length;
+    const passed = examPasses(result);
+    const need = Math.ceil(examRule(node, bank).pass * result.answers.length - 1e-9);
+    const missed = missedTopics(result);
+    const points = node.kind === "castle"
+        ? examScore(bank, result.answers.map((a) => ({ id: a.id, at: result.at, chosen: 0, sure: true, right: a.right })))
+        : null;
+    return (
+        <main class="page">
+            <section class="hero result done-hero">
+                <Bloom total={result.answers.length} marks={result.answers.map((a) => a.right)} />
+                <span class="muted">{EXAM_NAME[node.kind]}{node.unit !== null ? ` · ${shortUnit(node.unit)}` : ` · ${node.worldName}`}</span>
+                <span class="huge">{passed ? "Passed" : "Not yet"}</span>
+                <span class="muted">{right} of {result.answers.length} right. {need} needed to pass.</span>
+                {typeof points === "number" && <span class="muted">Estimated exam score {points} of 750 (600 passes).</span>}
+            </section>
+            {missed.length > 0 && (
+                <section class="card list">
+                    <b>{passed ? "Worth another look" : "Play these stages again"}</b>
+                    {missed.map((t) => <div class="topic-row" key={t}><span class="dot low" /><span>{t}</span></div>)}
+                </section>
+            )}
+            <div class="grow" />
+            <button class="main" onClick={onMap}>{passed ? "Continue on the map" : "Back to the map"}</button>
+            {!passed && <button class="plain" onClick={onAgain}>Try again with new questions</button>}
+        </main>
     );
 }
