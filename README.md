@@ -15,6 +15,16 @@ One round takes about 2 minutes:
 
 A daily goal of 5 rounds ends with "Done for today", so it never becomes endless scrolling.
 
+## The map
+The question bank becomes a path to walk, like a level map in a game:
+
+- **Worlds** are the exam's sections, **areas** are its study units, and each **stage** is one topic. A stage is one round, and passing it (exam question right and sure) opens the next one.
+- **Stars:** 1 for passing, 2 for passing on the first try, 3 for passing its review 3 days later. A stage due for review glows.
+- **Boss** at the end of each unit: 5 mixed questions from the unit, 4 right to pass.
+- **World tower** at the end of each world: 20 mixed questions (10 in a world of one or two units), 80% to pass. It opens once every unit in the world has cards.
+- **Final castle:** a 100-question mock exam weighted like the real one, 75% to pass, with an estimated score.
+- A failed boss or tower lists the topics to replay, and the next try uses different questions. Stops whose cards are not written yet show "Cards coming" and do not block the path.
+
 The check questions come from a Test Prep Studio question file (.json) that you open once. No question bank or book is stored in this repository. The Unit 14 cards in `packs/` are original wording, with their facts checked against the study text.
 
 ## Run locally
