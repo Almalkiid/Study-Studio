@@ -16,6 +16,15 @@ export interface Study {
     results: CheckResult[];
     /** Card ids in the order they were shown */
     shown: string[];
+    /** Bosses, towers and the castle taken on the map. Missing in records saved before the map. */
+    exams?: ExamResult[];
+}
+
+/** One sitting of a boss, tower or castle: each question and whether it was answered right */
+export interface ExamResult {
+    id: string;
+    at: number;
+    answers: { id: string; topic: string; right: boolean }[];
 }
 
 export type Mode = "new" | "angle" | "review";
@@ -34,7 +43,7 @@ export const DAILY_GOAL = 5;
 const REVIEW_AFTER = 3 * 86_400_000;
 type Random = () => number;
 
-export const emptyStudy = (): Study => ({ results: [], shown: [] });
+export const emptyStudy = (): Study => ({ results: [], shown: [], exams: [] });
 
 /**
  * Where a topic stands, from its last check answers. Right and sure makes it known, and due for review three days
@@ -78,6 +87,13 @@ function cardsFor(topic: TopicPack, mode: Mode, study: Study): Card[] {
     return leastSeen(pick(false, false), study, 2);
 }
 
+/** The round for one stage on the map: a new topic is taught, a known one is reviewed, anything else gets another angle. */
+export function stageRound(topic: TopicPack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round {
+    const state = topicState(study, topic.topic, now);
+    const mode: Mode = state === "new" ? "new" : state === "known" || state === "due" ? "review" : "angle";
+    return { topic, mode, cards: cardsFor(topic, mode, study), question: bank === null ? null : pickCheck(bank, topic, study, random) };
+}
+
 /** Cards never shown come first, then those shown longest ago, keeping the pack's order. */
 function leastSeen(cards: Card[], study: Study, count: number): Card[] {
     const last = (c: Card) => study.shown.lastIndexOf(c.id);
@@ -97,6 +113,7 @@ export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Ra
 }
 
 export const finishRound = (study: Study, round: Round, result: CheckResult): Study => ({
+    ...study,
     results: [...study.results, result],
     shown: [...study.shown, ...round.cards.map((c) => c.id)],
 });
