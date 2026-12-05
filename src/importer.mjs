@@ -25,6 +25,6 @@ export function validateModule(value){
  const byId=new Map(value.concepts.map(c=>[c.id,c]));const visiting=new Set(),done=new Set();
  function walk(k){if(visiting.has(k))throw Error('Prerequisite cycle.');if(done.has(k))return;if(!byId.has(k))throw Error('Unknown prerequisite.');visiting.add(k);for(const r of byId.get(k).requires)walk(r);visiting.delete(k);done.add(k);}
  for(const k of ids)walk(k);
- return {schemaVersion:1,title:value.title,concepts:value.concepts.map((c,i)=>({id:c.id,title:c.title,icon:String(i+1).padStart(2,'0'),mission:c.mission,lesson:c.lesson,alternate:c.alternate,hint:c.hint,requires:c.requires,variants:c.variants.map(v=>({id:v.id,prompt:v.prompt,options:v.options,answer:v.answer,feedback:v.feedback,transfer:v.transfer}))}))};
+ return {schemaVersion:1,title:value.title,concepts:value.concepts.map((c,i)=>({id:c.id,title:c.title,icon:String(i+1).padStart(2,'0'),mission:c.mission,lesson:c.lesson,alternate:c.alternate,hint:c.hint,requires:c.requires,...(c.source&&['document','section','quote'].every(k=>str(c.source[k]))?{source:{document:c.source.document,section:c.source.section,quote:c.source.quote}}:{}),variants:c.variants.map(v=>({id:v.id,prompt:v.prompt,options:v.options,answer:v.answer,feedback:v.feedback,transfer:v.transfer}))}))};
 }
 export function escapeHtml(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
