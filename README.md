@@ -4,12 +4,21 @@
 
 Study Studio transforms learning sources into adaptive, source-grounded micro-lessons, interactive exercises and knowledge maps. It complements [Flashcard Studio](https://github.com/Almalkiid/flashcard-studio) (retention) and [Test Prep Studio](https://github.com/Almalkiid/test-prep-studio) (assessment).
 
-**Status:** v0.3 source-to-lesson prototype; verification pending.
+**Status:** feed pilot (v0.4) on CIA Part 2 Unit 14, for a 3-day trial. The earlier v0.3 prototype (concept map, PDF import and AI lessons) stays on `main` until this pilot is merged.
+
+## How it works
+One round takes about 2 minutes:
+
+1. **Feed:** 4 short cards on one topic. Each asks you to tap an answer (myth or fact, pick one, spot the gap, what would you do), then shows a 2-line why.
+2. **Check:** 1 exam question from your own question bank, answered as Sure or Unsure.
+3. **Adapt:** right and sure moves to a new topic, and it comes back for review in 3 days. Unsure or wrong gives the same topic from another angle, then a different question. Wrong twice marks the topic weak.
+
+A daily goal of 5 rounds ends with "Done for today", so it never becomes endless scrolling.
+
+The check questions come from a Test Prep Studio question file (.json) that you open once. No question bank or book is stored in this repository. The Unit 14 cards in `packs/` are original wording, with their facts checked against the study text.
 
 ## Run locally
-Requires Node.js 22. Run `npm install`, `npm test`, `npm run dev` (or `npm run build` then `npm run preview`).
-
-The demo includes four original risk-management concepts, alternate explanations, twelve practice variants, an illustrative simulator and browser-local progress. Two distinct unassisted correct answers including a transfer item establish demonstrated understanding; later errors reopen the concept. This heuristic is not validated psychometrics. The subject library includes audit and physics demos. Import Markdown or plain text for a local source preview, or import a validated schemaVersion 1 lesson JSON (see examples/physics.json) for playable lessons. Imported lesson modules and per-subject progress are stored locally; source previews are temporary. PDF import extracts selectable text locally (25 MB, 500 pages, one million extracted characters maximum; no OCR). Select one source section (first 12,000 characters), optionally enter an OpenAI API key and JSON-mode model, generate a draft, verify its content and exact source quotations, then approve it. API keys are kept in session memory, not local storage. Provider charges and browser CORS limitations may apply. Exact quotations are not proof of factual correctness. Generated activities currently use multiple choice; arbitrary simulations, editable graph, backups, cross-app integration and public deployment remain outstanding. The initial prototype uses TypeScript and native DOM rather than React to minimize dependencies; reconsider the UI framework before expanding. CI runs unit tests and a build; browser smoke tests are still needed.
+Requires Node.js 22. Run `npm install`, then `npm test`, then `npm run dev`. `BANK_FILE=<question file> npm test` also checks that every card topic matches the bank.
 
 ## Specifications
 - [Product vision](docs/vision.md)

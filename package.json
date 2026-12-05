@@ -1,19 +1,22 @@
 {
   "name": "study-studio",
-  "version": "0.3.0",
   "private": true,
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test tests/*.test.mjs",
-    "preview": "vite preview"
-  },
-  "devDependencies": {
-    "typescript": "~5.8.3",
-    "vite": "^6.4.0"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
-    "pdfjs-dist": "4.10.38"
+    "idb-keyval": "^6.3.0",
+    "preact": "^11.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "~5.9",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }
