@@ -194,3 +194,25 @@
 .feed-card .source { position: absolute; top: 14px; right: 14px; padding: 4px 8px; border: 0; border-radius: 10px; background: none;
     color: var(--muted); font-size: 11px; font-weight: 600; opacity: 0.55; -webkit-tap-highlight-color: transparent; }
 .feed-card .source[aria-label]:active, .feed-card .source:focus-visible { opacity: 1; background: var(--line); }
+
+/* The files card: three tiles that look like the map's coins */
+.file-tiles { display: flex; flex-direction: column; gap: 10px; }
+.tile { --t: #3fae5a; --t-top: #6fd884; --t-edge: #26803d; --t-soft: #e3f7e6;
+    display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border: 0; border-radius: 18px;
+    background: var(--t-soft); color: var(--text); text-align: left; cursor: pointer; font: inherit;
+    transition: transform 0.15s var(--ease); }
+.tile:active { transform: scale(0.98); }
+.tile-blue { --t: #1ea8c9; --t-top: #5fd3ee; --t-edge: #137a94; --t-soft: #dff4fa; }
+.tile-orange { --t: #f08a24; --t-top: #ffb862; --t-edge: #b85d10; --t-soft: #fdebd8; }
+.tile .coin { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+    background: radial-gradient(circle at 35% 30%, var(--t-top), var(--t)); box-shadow: 0 4px 0 var(--t-edge); }
+.tile .coin svg { width: 22px; height: 22px; }
+.tile-text { flex: 1; gap: 2px; }
+.tile-text b { font-size: 16px; }
+.tile-text .muted { font-size: 13px; }
+.tile .chev { color: var(--t-edge); display: grid; }
+.tile .chev svg { width: 20px; height: 20px; }
+@media (prefers-color-scheme: dark) {
+    .tile { --t-soft: color-mix(in srgb, var(--t) 18%, transparent); }
+    .tile .chev { color: var(--t-top); }
+}

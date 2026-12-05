@@ -2,18 +2,19 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, statusOf } from "../core/map";
-import type { Card, CardKind, Pack } from "../core/pack";
+import { joinPacks, type Card, type CardKind, type Pack, readPackFile } from "../core/pack";
 import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, stageRound, type Study, topicState } from "../core/rounds";
+import { mergeStudy, progressFile, readProgressFile } from "../core/progress-file";
 import { dayOf, examScore } from "../core/score";
 import type { Bank, Question } from "../core/types";
 
-import { load, openQuestionFile, saveStudy } from "../store";
-import { Bloom, FileButton, Icon, IconButton } from "./parts";
+import { load, openQuestionFile, savePack, saveStudy } from "../store";
+import { Bloom, FileButton, Icon, IconButton, saveFile } from "./parts";
 import { Scenery } from "./scenery";
 
 /** Every card pack in packs/, joined into one: each file holds one or more units of the same subject. */
 const packs = Object.values(import.meta.glob("../../packs/*.json", { eager: true, import: "default" })) as Pack[];
-const pack: Pack = { subject: packs[0].subject, source: packs.find((p) => p.source)?.source, topics: packs.flatMap((p) => p.topics) };
+const bundled: Pack = joinPacks(packs);
 const letter = (i: number) => "ABCDEFGH"[i];
 
 export function mount(root: Element) {
@@ -29,14 +30,14 @@ type Screen =
     | { name: "done" };
 
 function App() {
-    const [data, setData] = useState<{ bank: Bank | null; study: Study } | null>(null);
+    const [data, setData] = useState<{ bank: Bank | null; study: Study; pack: Pack; readFailed: boolean } | null>(null);
     const [screen, setScreen] = useState<Screen>({ name: "map" });
-    useEffect(() => { void load().then(setData); }, []);
+    useEffect(() => { void load().then((d) => setData({ ...d, pack: d.pack ?? bundled })); }, []);
     useEffect(() => { if (screen.name !== "map") scrollTo(0, 0); }, [screen]);
     if (data === null) return null;
-    const { bank, study } = data;
+    const { bank, study, pack, readFailed } = data;
     const keep = (next: Study) => {
-        setData({ bank, study: next });
+        setData((d) => d && { ...d, study: next });
         void saveStudy(next);
     };
 
@@ -60,7 +61,7 @@ function App() {
     };
     const toMap = () => setScreen({ name: "map" });
 
-    if (screen.name === "feed") return <Feed round={screen.round} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={toMap} />;
+    if (screen.name === "feed") return <Feed round={screen.round} book={pack.source ?? "Book"} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={toMap} />;
     if (screen.name === "check") {
         return <Check round={screen.round} onAnswer={finish}
             onNext={(after) => setScreen(roundsToday(after, Date.now()) === DAILY_GOAL ? { name: "done" } : { name: "map" })} />;
@@ -73,8 +74,15 @@ function App() {
     }
     if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} onMap={toMap} onAgain={() => play(screen.node)} />;
     if (screen.name === "done") return <Done study={study} onMore={playCurrent} onHome={toMap} />;
-    return <Home bank={bank} study={study} onPlay={play} onBank={(b) => setData({ bank: b, study })} />;
+    return <Home bank={bank} study={study} pack={pack} readFailed={readFailed} onPlay={play} onBank={(b) => setData((d) => d && { ...d, bank: b })}
+        onPack={(p) => setData((d) => d && { ...d, pack: p })} onStudy={keep} />;
 }
+
+/** Local date as YYYY-MM-DD, for file names. */
+const localDate = (at: number) => {
+    const d = new Date(at);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 /** Days in a row with a finished round. Today does not break it until it is over. */
 function streak(study: Study, now: number): number {
@@ -86,8 +94,12 @@ function streak(study: Study, now: number): number {
     return count;
 }
 
-function Home({ bank, study, onPlay, onBank }: { bank: Bank | null; study: Study; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void }) {
+function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }: {
+    bank: Bank | null; study: Study; pack: Pack; readFailed: boolean; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onPack: (p: Pack) => void; onStudy: (s: Study) => void;
+}) {
     const [notice, setNotice] = useState("");
+    const [opened, setOpened] = useState<{ text: string; ok: boolean } | null>(null);
+    const [restored, setRestored] = useState<{ text: string; ok: boolean } | null>(null);
     const now = Date.now();
     const today = roundsToday(study, now);
     return (
@@ -106,6 +118,7 @@ function Home({ bank, study, onPlay, onBank }: { bank: Bank | null; study: Study
                     </div>
                 </div>
             </section>
+            {readFailed && <p class="note bad">Your saved progress could not be read. Nothing will be saved until you reopen the app.</p>}
             {bank === null ? (
                 <section class="card">
                     <span class="emblem"><Icon name="file" /></span>
@@ -118,10 +131,45 @@ function Home({ bank, study, onPlay, onBank }: { bank: Bank | null; study: Study
                         else onBank(b);
                     })()}>Choose file</FileButton>
                 </section>
-            ) : <SagaMap bank={bank} study={study} onPlay={onPlay} />}
+            ) : <SagaMap bank={bank} study={study} pack={pack} onPlay={onPlay} />}
+            <section class="card files">
+                <div class="stack"><h2>Your files</h2>
+                    <span class="muted">Your cards and your progress live on this device. Keep a copy somewhere safe.</span></div>
+                {opened !== null && <p class={opened.ok ? "note" : "note bad"}>{opened.text}</p>}
+                {restored !== null && <p class={restored.ok ? "note" : "note bad"}>{restored.text}</p>}
+                <div class="file-tiles">
+                    <FileButton id="pack" accept=".json" class="tile tile-green" onFiles={([file]) => void (async () => {
+                        const read = readPackFile(await file.text());
+                        if ("problem" in read) return setOpened({ text: read.problem, ok: false });
+                        try { await savePack(read.pack); } catch { return setOpened({ text: "Could not keep the pack on this device.", ok: false }); }
+                        onPack(read.pack);
+                        setOpened({ text: `Opened ${read.pack.subject}: ${read.pack.topics.length} topics.`, ok: true });
+                    })()}><Tile icon="book" title="Open a study pack" hint="Load the cards you study" /></FileButton>
+                    <button class="tile tile-blue" onClick={() => void saveFile(`Study Studio progress ${localDate(now)}.json`, progressFile(study, now))}>
+                        <Tile icon="save" title="Back up my progress" hint="Save a copy to Files or Drive" />
+                    </button>
+                    <FileButton id="restore" accept=".json" class="tile tile-orange" onFiles={([file]) => void (async () => {
+                        const backup = readProgressFile(await file.text());
+                        if (backup === null) return setRestored({ text: "That is not a Study Studio backup.", ok: false });
+                        const merged = mergeStudy(study, backup);
+                        onStudy(merged);
+                        const added = merged.results.length - study.results.length;
+                        setRestored({ text: `Restored: ${added} ${added === 1 ? "answer" : "answers"} added.`, ok: true });
+                    })()}><Tile icon="restore" title="Restore from a backup" hint="Bring back a saved copy" /></FileButton>
+                </div>
+            </section>
         </main>
     );
 }
+
+/** One row of the files card: a coloured coin, what it does, and a chevron. */
+const Tile = ({ icon, title, hint }: { icon: "book" | "save" | "restore"; title: string; hint: string }) => (
+    <>
+        <span class="coin"><Icon name={icon} /></span>
+        <span class="stack tile-text"><b>{title}</b><span class="muted">{hint}</span></span>
+        <span class="chev"><Icon name="next" /></span>
+    </>
+);
 
 const WORLD_ICON = "M3 20h18M5 20V9l4-3 4 3v11M13 20v-7l3-2 3 2v7M8 12h2M8 16h2";
 const TOWER = "M6 21V9h12v12M4 9h16M7 9V5h2v2h2V5h2v2h2V5h2v4M10 21v-4a2 2 0 0 1 4 0v4";
@@ -133,7 +181,7 @@ const WORLD_LAND = ["Forest", "Coast", "Highlands"];
 const shortUnit = (unit: string) => unit.replace(/^Study Unit (\d+): /, "Unit $1 · ");
 
 /** The path: worlds (sections), areas (units) with their stages (topics) and a boss, a tower per world, the castle last. */
-function SagaMap({ bank, study, onPlay }: { bank: Bank; study: Study; onPlay: (n: MapNode) => void }) {
+function SagaMap({ bank, study, pack, onPlay }: { bank: Bank; study: Study; pack: Pack; onPlay: (n: MapNode) => void }) {
     const [open, setOpen] = useState<string | null>(null);
     const now = Date.now();
     const nodes = buildMap(bank, pack);
@@ -231,7 +279,7 @@ const TICK = "m5 12.5 4.5 4.5L19 7.5";
 const CROSS = "M6 6l12 12M18 6 6 18";
 
 /** Full-screen cards, one under the next, with a bar per card like stories. The next card appears once this one is answered. */
-function Feed({ round, onDone, onClose }: { round: Round; onDone: () => void; onClose: () => void }) {
+function Feed({ round, book, onDone, onClose }: { round: Round; book: string; onDone: () => void; onClose: () => void }) {
     const [picks, setPicks] = useState<number[]>([]);
     const slides = useRef<(HTMLElement | null)[]>([]);
     const shown = round.cards.slice(0, picks.length + 1);
@@ -249,7 +297,7 @@ function Feed({ round, onDone, onClose }: { round: Round; onDone: () => void; on
             </header>
             {shown.map((card, i) => (
                 <section class="slide" key={card.id} ref={(el) => { slides.current[i] = el; }}>
-                    <FeedCard card={card} topic={round.topic.topic} unit={round.topic.unit} pick={picks[i]} onPick={(p) => {
+                    <FeedCard card={card} book={book} topic={round.topic.topic} unit={round.topic.unit} pick={picks[i]} onPick={(p) => {
                         if (picks[i] !== undefined) return;
                         setPicks([...picks, p]);
                         if (i + 1 < round.cards.length) setTimeout(() => goTo(i + 1), 1400);
@@ -263,7 +311,7 @@ function Feed({ round, onDone, onClose }: { round: Round; onDone: () => void; on
     );
 }
 
-function FeedCard({ card, topic, unit, pick, onPick }: { card: Card; topic: string; unit: string; pick: number | undefined; onPick: (i: number) => void }) {
+function FeedCard({ card, book, topic, unit, pick, onPick }: { card: Card; book: string; topic: string; unit: string; pick: number | undefined; onPick: (i: number) => void }) {
     const [source, setSource] = useState(false);
     const graded = card.kind !== "explain";
     const done = pick !== undefined;
@@ -275,7 +323,7 @@ function FeedCard({ card, topic, unit, pick, onPick }: { card: Card; topic: stri
                 <span class="kind"><span class="glyph"><Glyph d={kind.icon} /></span>{kind.label}</span>
                 {card.page !== undefined && (
                     <button class="source" aria-label={`Source: page ${card.page}`} onClick={() => setSource(!source)}>
-                        {source ? `${pack.source ?? "Book"} · ${unit.replace(/^Study Unit (\d+):.*$/, "Unit $1")} · page ${card.page}` : `p. ${card.page}`}
+                        {source ? `${book} · ${unit.replace(/^Study Unit (\d+):.*$/, "Unit $1")} · page ${card.page}` : `p. ${card.page}`}
                     </button>
                 )}
             </div>
