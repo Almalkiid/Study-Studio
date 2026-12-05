@@ -414,7 +414,7 @@ function Done({ study, onMore, onHome }: { study: Study; onMore: () => void; onH
                 <span class="huge">Done</span>
                 <span class="muted">Short and often beats long and rare.</span>
             </section>
-            <div class="file-tiles">
+            <div class="tiles">
                 <div><b>{today.length}</b>rounds</div>
                 <div><b>{right}<small> / {today.length}</small></b>right</div>
                 <div><b>{streak(study, now)}</b>day streak</div>
