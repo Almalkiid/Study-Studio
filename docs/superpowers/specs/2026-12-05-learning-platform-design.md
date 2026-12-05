@@ -316,8 +316,7 @@ Each record gives the context, the options, the evidence, the choice, its trade-
 - **Why that fits concepts poorly:**
   - Concept checks use **different** items each time, as transfer requires.
   - This breaks FSRS's **same-item assumption**, which is the main objection.
-  - They measure understanding and application, not just retrieval.
-  - Each of these breaks FSRS's same-item assumption.
+  - They also measure understanding and application, not just retrieval.
   - This review found no published validation of FSRS at concept level. Confirm in M4 before relying on that.
 - **What the evidence suggests for spacing:** uniform spacing is as good as expanding spacing (E3). The best gap depends on how long the knowledge must last (Cepeda 2008).
 - **Options:**
