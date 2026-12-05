@@ -4,7 +4,12 @@
 
 Study Studio transforms learning sources into adaptive, source-grounded micro-lessons, interactive exercises and knowledge maps. It complements [Flashcard Studio](https://github.com/Almalkiid/flashcard-studio) (retention) and [Test Prep Studio](https://github.com/Almalkiid/test-prep-studio) (assessment).
 
-**Status:** product specification; no implementation yet.
+**Status:** v0.1 interactive prototype; verification pending.
+
+## Run locally
+Requires Node.js 22. Run `npm install`, `npm test`, `npm run dev` (or `npm run build` then `npm run preview`).
+
+The demo includes four original risk-management concepts, alternate explanations, twelve practice variants, an illustrative simulator and browser-local progress. Two distinct unassisted correct answers including a transfer item establish demonstrated understanding; later errors reopen the concept. This heuristic is not validated psychometrics. Textbook import, AI generation, editable graph, backups, cross-app integration and public deployment are not implemented. The initial prototype uses TypeScript and native DOM rather than React to minimize dependencies; reconsider the UI framework before expanding. CI runs unit tests and a build; browser smoke tests are still needed.
 
 ## Specifications
 - [Product vision](docs/vision.md)
