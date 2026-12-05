@@ -1,4 +1,5 @@
 import "./app.css";
+import "./feed.css";
 
 import { mount } from "./app";
 

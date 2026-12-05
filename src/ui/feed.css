@@ -1,0 +1,21 @@
+/* The feed: one card per screen, swiped upwards */
+.feed { height: 100dvh; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; }
+.feed-top { position: fixed; z-index: 2; top: max(14px, env(safe-area-inset-top)); left: 0; right: 0; max-width: 560px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.feed-top > * { pointer-events: auto; }
+.slide { min-height: 100dvh; max-width: 560px; margin: 0 auto; padding: max(76px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom)); scroll-snap-align: start; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.feed-card { gap: 18px; padding: 22px 20px; animation: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.feed-card h1 { font-size: 23px; line-height: 1.3; letter-spacing: -0.02em; text-wrap: pretty; }
+.feed-card > .pill { align-self: flex-start; }
+.kind-myth > .pill { background: var(--orange-soft); color: var(--orange-ink); }
+.kind-scenario > .pill { background: var(--accent-soft); color: var(--accent-ink); }
+.kind-spot > .pill { background: var(--red-soft); color: var(--red-ink); }
+.kind-explain > .pill { background: var(--green-soft); color: var(--green-ink); }
+.feed-card .option { justify-content: center; text-align: center; font-weight: 600; }
+.feed-card .options .option { justify-content: flex-start; text-align: left; font-weight: 500; }
+.option.right { border-color: var(--green); background: var(--green-soft); color: var(--green-ink); }
+.option.wrong { border-color: #e5484d; background: var(--red-soft); color: var(--red-ink); }
+.option:disabled { cursor: default; }
+.feed-card .note { animation: rise 0.3s ease-out both; }
+.up svg { transform: rotate(90deg); }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .feed-card, .feed-card .note { animation: none; } .feed { scroll-behavior: auto; } }
