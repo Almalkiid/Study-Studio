@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, statusOf } from "../core/map";
 import type { Card, CardKind, Pack } from "../core/pack";
 import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, stageRound, type Study, topicState } from "../core/rounds";
+import { mergeStudy, progressFile, readProgressFile } from "../core/progress-file";
 import { dayOf, examScore } from "../core/score";
 import type { Bank, Question } from "../core/types";
 
 import { load, openQuestionFile, saveStudy } from "../store";
-import { Bloom, FileButton, Icon, IconButton } from "./parts";
+import { Bloom, FileButton, Icon, IconButton, saveFile } from "./parts";
 import { Scenery } from "./scenery";
 
 /** Every card pack in packs/, joined into one: each file holds one or more units of the same subject. */
@@ -73,8 +74,14 @@ function App() {
     }
     if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} onMap={toMap} onAgain={() => play(screen.node)} />;
     if (screen.name === "done") return <Done study={study} onMore={playCurrent} onHome={toMap} />;
-    return <Home bank={bank} study={study} onPlay={play} onBank={(b) => setData({ bank: b, study })} />;
+    return <Home bank={bank} study={study} onPlay={play} onBank={(b) => setData({ bank: b, study })} onStudy={keep} />;
 }
+
+/** Local date as YYYY-MM-DD, for file names. */
+const localDate = (at: number) => {
+    const d = new Date(at);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 /** Days in a row with a finished round. Today does not break it until it is over. */
 function streak(study: Study, now: number): number {
@@ -86,8 +93,11 @@ function streak(study: Study, now: number): number {
     return count;
 }
 
-function Home({ bank, study, onPlay, onBank }: { bank: Bank | null; study: Study; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void }) {
+function Home({ bank, study, onPlay, onBank, onStudy }: {
+    bank: Bank | null; study: Study; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onStudy: (s: Study) => void;
+}) {
     const [notice, setNotice] = useState("");
+    const [restored, setRestored] = useState<{ text: string; ok: boolean } | null>(null);
     const now = Date.now();
     const today = roundsToday(study, now);
     return (
@@ -119,6 +129,21 @@ function Home({ bank, study, onPlay, onBank }: { bank: Bank | null; study: Study
                     })()}>Choose file</FileButton>
                 </section>
             ) : <SagaMap bank={bank} study={study} onPlay={onPlay} />}
+            <section class="card">
+                <div class="stack"><h2>Your progress</h2>
+                    <span class="muted">Save a copy to keep it safe, or bring one back after moving to a new phone or browser.</span></div>
+                {restored !== null && <p class={restored.ok ? "note" : "note bad"}>{restored.text}</p>}
+                <button class="main" onClick={() => void saveFile(`Study Studio progress ${localDate(now)}.json`, progressFile(study, now))}>
+                    Back up my progress
+                </button>
+                <FileButton id="restore" accept=".json" class="main" onFiles={([file]) => void (async () => {
+                    const backup = readProgressFile(await file.text());
+                    if (backup === null) return setRestored({ text: "That is not a Study Studio backup.", ok: false });
+                    const merged = mergeStudy(study, backup);
+                    onStudy(merged);
+                    setRestored({ text: `Restored: ${merged.results.length - study.results.length} answers added.`, ok: true });
+                })()}>Restore from a backup</FileButton>
+            </section>
         </main>
     );
 }
