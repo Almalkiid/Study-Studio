@@ -1,0 +1,221 @@
+{
+  "subject": "CIA Part 2",
+  "topics": [
+    {
+      "unit": "Study Unit 14: Workpapers",
+      "topic": "Organize Information in Workpapers",
+      "cards": [
+        {
+          "id": "u14a-1", "kind": "explain",
+          "prompt": "The test for good workpapers: could an informed, prudent auditor who wasn't there repeat your work and reach the same result?",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "That's the bar in Standard 14.6. Your files should tell the whole story without you in the room."
+        },
+        {
+          "id": "u14a-2", "kind": "pick",
+          "prompt": "You open workpaper B-2-a. Which part of the file are you most likely in?",
+          "choices": ["Planning", "Fieldwork for one audit area", "Final report"], "answer": 1,
+          "why": "A common index runs A planning, B fieldwork by area, C findings, D reporting. The letters and numbers are the map."
+        },
+        {
+          "id": "u14a-3", "kind": "myth",
+          "prompt": "Write the workpapers at the end, once all the fieldwork is done. It's faster.",
+          "choices": ["Myth", "Fact"], "answer": 0,
+          "why": "Document as you go. Details are fresh, review can happen in real time, and you avoid a big reorganisation later."
+        },
+        {
+          "id": "u14a-4", "kind": "spot",
+          "prompt": "A workpaper header shows: client, period, title, index, preparer and date. What's missing?",
+          "choices": ["The reviewer's sign-off", "The auditor's salary grade", "The budget"], "answer": 0,
+          "why": "Every workpaper needs room for the reviewer as well as the preparer. Review is part of the record."
+        },
+        {
+          "id": "u14a-5", "kind": "scenario", "angle": true,
+          "prompt": "You join an audit halfway. With no help, you find the vendor test in 20 seconds. What made that possible?",
+          "choices": ["Consistent indexing and cross-references", "A long email thread", "Luck"], "answer": 0,
+          "why": "The same index system used throughout, plus cross-references, lets anyone find and follow the evidence."
+        },
+        {
+          "id": "u14a-6", "kind": "pick", "angle": true,
+          "prompt": "Who usually sets the house rules for headers, templates and naming?",
+          "choices": ["Each auditor", "The chief audit executive", "The client"], "answer": 1,
+          "why": "The CAE sets the standards through policies and templates. Good templates guide judgment, they don't replace it."
+        },
+        {
+          "id": "u14a-7", "kind": "explain", "angle": true,
+          "prompt": "Think of workpapers like a recipe book: purpose at the top, ingredients (population and sample), steps, then what came out.",
+          "choices": ["Makes sense", "Hmm"], "answer": 0,
+          "why": "A purpose statement says what's tested, on which population, how, and any limits, before the detail starts."
+        },
+        {
+          "id": "u14a-8", "kind": "myth", "angle": true,
+          "prompt": "Electronic workpapers mean the old rules about logical structure no longer apply.",
+          "choices": ["Myth", "Fact"], "answer": 0,
+          "why": "Software adds auto-indexing, links and version control, but the files still need a clear, logical story."
+        }
+      ]
+    },
+    {
+      "unit": "Study Unit 14: Workpapers",
+      "topic": "Identify Elements of Workpapers that are Complete",
+      "cards": [
+        {
+          "id": "u14b-1", "kind": "spot",
+          "prompt": "Test of approvals: \"Sample of 60 checked. 58 fine, 2 exceptions. Control effective.\" What's missing for someone to redo it?",
+          "choices": ["The population and how the sample was picked", "The weather that day", "The auditor's opinion of the CFO"], "answer": 0,
+          "why": "To reperform, you need the defined population (and that it's complete), the selection method, the criteria and the steps."
+        },
+        {
+          "id": "u14b-2", "kind": "pick",
+          "prompt": "Which evidence is usually most reliable?",
+          "choices": ["An email from the manager saying it's fine", "A bank confirmation you received directly", "A photocopy from the client"], "answer": 1,
+          "why": "External beats internal, originals beat copies, and seeing it yourself beats being told."
+        },
+        {
+          "id": "u14b-3", "kind": "myth",
+          "prompt": "More pages of evidence means more sufficient evidence.",
+          "choices": ["Myth", "Fact"], "answer": 0,
+          "why": "Sufficient means relevant, reliable and enough for the risk. A big pile of weak paper doesn't count."
+        },
+        {
+          "id": "u14b-4", "kind": "scenario",
+          "prompt": "You ran a duplicate-payment test on a data extract. What must the workpaper keep?",
+          "choices": ["The query, the source, the extract date and the reconciliation to totals", "Only the final number", "Nothing, the data is in the system"], "answer": 0,
+          "why": "Complete analytics files keep the means to recreate the result: source, date, query logic, cleaning and reconciliation."
+        },
+        {
+          "id": "u14b-5", "kind": "pick", "angle": true,
+          "prompt": "Three quick tests of a complete file. Which one is NOT one of them?",
+          "choices": ["Could another auditor repeat it?", "Does the evidence support the conclusion?", "Is it more than 50 pages?"], "answer": 2,
+          "why": "The checks are reperformance, conclusion support, and whether the papers tell a coherent story. Length isn't one."
+        },
+        {
+          "id": "u14b-6", "kind": "spot", "angle": true,
+          "prompt": "A screenshot is filed as evidence. Which detail makes it trustworthy?",
+          "choices": ["A visible date and time and the system path", "A nice colour scheme", "A file name in capitals"], "answer": 0,
+          "why": "Screenshots need the time stamp, the navigation path or URL, and any filters used, or they lose their value."
+        },
+        {
+          "id": "u14b-7", "kind": "myth", "angle": true,
+          "prompt": "If a test finds nothing wrong, you don't need to document it.",
+          "choices": ["Myth", "Fact"], "answer": 0,
+          "why": "Missing negative results is a classic gap. Clean results still show the work was done and support the conclusion."
+        },
+        {
+          "id": "u14b-8", "kind": "scenario", "angle": true,
+          "prompt": "You find 2 exceptions. What does the workpaper need?",
+          "choices": ["Expected vs found, impact, root cause and management's response", "Just the count of 2", "A note to discuss later"], "answer": 0,
+          "why": "Every exception needs what should have been, what was, why it happened, its impact and management's reply."
+        }
+      ]
+    },
+    {
+      "unit": "Study Unit 14: Workpapers",
+      "topic": "The Link Between Workpapers and Engagement Results",
+      "cards": [
+        {
+          "id": "u14c-1", "kind": "pick",
+          "prompt": "Put it in order, bottom to top: evidence, test result, finding, area conclusion, engagement opinion. Which one sits right above the finding?",
+          "choices": ["Test result", "Area conclusion", "Evidence"], "answer": 1,
+          "why": "Evidence supports test results, these build findings, findings support area conclusions, and those roll up to the opinion."
+        },
+        {
+          "id": "u14c-2", "kind": "spot",
+          "prompt": "Report line: \"Testing revealed control issues (see Section B).\" What's wrong with it?",
+          "choices": ["Too vague: no specific workpaper or numbers", "Too short", "Nothing"], "answer": 0,
+          "why": "Strong links name the exact workpaper and facts, for example 15 of 50 orders lacked approval (B-3-4)."
+        },
+        {
+          "id": "u14c-3", "kind": "myth",
+          "prompt": "The software confirms Finding 1 links to B-3, so the link is proven.",
+          "choices": ["Myth", "Fact"], "answer": 0,
+          "why": "Software only checks the link exists. You still judge whether B-3 really supports Finding 1."
+        },
+        {
+          "id": "u14c-4", "kind": "pick",
+          "prompt": "A good recommendation should fix the…",
+          "choices": ["Symptom", "Root cause", "Report format"], "answer": 1,
+          "why": "Recommendations must link to the finding and show they address the root cause, not just the symptom."
+        },
+        {
+          "id": "u14c-5", "kind": "scenario", "angle": true,
+          "prompt": "You tested 20 orders in one region, and the draft says \"controls fail across the company\". Problem?",
+          "choices": ["The conclusion goes beyond what was tested", "No problem", "The sample is too big"], "answer": 0,
+          "why": "A common link failure: conclusions that generalise beyond the tested population. Skepticism catches the overstatement."
+        },
+        {
+          "id": "u14c-6", "kind": "explain", "angle": true,
+          "prompt": "Links run both ways: from each conclusion back to its evidence, and from key evidence forward to the conclusion it supports.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Checking both ways finds conclusions with no support, and important evidence that never made it into the results."
+        },
+        {
+          "id": "u14c-7", "kind": "pick", "angle": true,
+          "prompt": "An important workpaper isn't linked to any finding. What's it called?",
+          "choices": ["An orphaned workpaper", "A summary workpaper", "A permanent file"], "answer": 0,
+          "why": "Orphans hold evidence that never reached the results. Electronic systems can flag them automatically."
+        },
+        {
+          "id": "u14c-8", "kind": "scenario", "angle": true,
+          "prompt": "A finding draws on 4 different workpapers. How does a reviewer see that they add up?",
+          "choices": ["A summary workpaper that brings them together", "By guessing", "By rereading everything"], "answer": 0,
+          "why": "Summary workpapers show how separate pieces of evidence combine to support one finding."
+        }
+      ]
+    },
+    {
+      "unit": "Study Unit 14: Workpapers",
+      "topic": "Organizing and Retaining Engagement Documentation",
+      "cards": [
+        {
+          "id": "u14d-1", "kind": "scenario",
+          "prompt": "Rules say 5, 6, 7 and 10 years for the same audit. How long do you keep it?",
+          "choices": ["5, the shortest", "10, the longest", "The average"], "answer": 1,
+          "why": "When several rules apply, meet the strictest one, usually the longest period."
+        },
+        {
+          "id": "u14d-2", "kind": "pick",
+          "prompt": "Under US Sarbanes-Oxley, how long are workpapers for public company audits kept?",
+          "choices": ["3 years", "7 years", "Forever"], "answer": 1,
+          "why": "SOX sets 7 years. EU rules can be longer, some countries require 10."
+        },
+        {
+          "id": "u14d-3", "kind": "myth",
+          "prompt": "A legal hold can be ignored once the normal retention period ends.",
+          "choices": ["Myth", "Fact"], "answer": 0,
+          "why": "A legal hold overrides normal retention. Keep everything until legal counsel lifts it."
+        },
+        {
+          "id": "u14d-4", "kind": "pick",
+          "prompt": "Who sets how long workpapers must be kept?",
+          "choices": ["Laws, regulations and organisational policy", "The auditor who wrote them", "The IT department"], "answer": 0,
+          "why": "Standard 14.6: retain according to relevant laws, regulations and organisational policies."
+        },
+        {
+          "id": "u14d-5", "kind": "myth", "angle": true,
+          "prompt": "Keeping everything forever is always the safest choice.",
+          "choices": ["Myth", "Fact"], "answer": 0,
+          "why": "Over-retention costs money and adds legal and privacy risk. Rules like GDPR can shorten how long you keep personal data."
+        },
+        {
+          "id": "u14d-6", "kind": "scenario", "angle": true,
+          "prompt": "The external auditors rely on your work and keep their files 7 years. Your policy says 5. What now?",
+          "choices": ["Consider matching their 7 years", "Delete at 5, as policy says", "Ask them to shorten theirs"], "answer": 0,
+          "why": "External auditor reliance is a reason to keep files longer, so they're there when needed."
+        },
+        {
+          "id": "u14d-7", "kind": "spot", "angle": true,
+          "prompt": "Workpapers must stay readable for 7 years, but they're saved in this year's audit software only. What's the risk?",
+          "choices": ["The format may be unreadable later", "Too many readers", "None"], "answer": 0,
+          "why": "Electronic files need a plan: convert to lasting formats (such as PDF/A), migrate, and keep the metadata."
+        },
+        {
+          "id": "u14d-8", "kind": "explain", "angle": true,
+          "prompt": "Some files earn a longer life: big fraud findings, high-risk areas, and first-time complex audits worth learning from.",
+          "choices": ["Got it", "Say more"], "answer": 0,
+          "why": "Significance, likely future reference and knowledge value can all justify keeping files past the minimum."
+        }
+      ]
+    }
+  ]
+}
