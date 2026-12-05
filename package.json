@@ -1,6 +1,6 @@
 {
   "name": "study-studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,5 +12,8 @@
   "devDependencies": {
     "typescript": "~5.8.3",
     "vite": "^6.4.0"
+  },
+  "dependencies": {
+    "pdfjs-dist": "4.10.38"
   }
 }
