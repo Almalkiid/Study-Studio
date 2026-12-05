@@ -6,6 +6,13 @@ const FORMAT = "study-studio-progress";
 export const progressFile = (study: Study, now: number): string =>
     JSON.stringify({ format: FORMAT, schemaVersion: 1, exportedAt: new Date(now).toISOString(), study }, null, 1);
 
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
+const isResult = (x: unknown) => isObject(x) && typeof x.topic === "string" && typeof x.questionId === "string"
+    && typeof x.at === "number" && typeof x.right === "boolean" && typeof x.sure === "boolean";
+const isAnswer = (x: unknown) => isObject(x) && typeof x.id === "string" && typeof x.topic === "string" && typeof x.right === "boolean";
+const isExam = (x: unknown) => isObject(x) && typeof x.id === "string" && typeof x.at === "number"
+    && Array.isArray(x.answers) && x.answers.every(isAnswer);
+
 /** Reads a progress backup. null when the text is not one. */
 export function readProgressFile(text: string): Study | null {
     let file: { format?: unknown; schemaVersion?: unknown; study?: Partial<Study> | null };
@@ -17,7 +24,10 @@ export function readProgressFile(text: string): Study | null {
     if (typeof file !== "object" || file === null || file.format !== FORMAT || file.schemaVersion !== 1) return null;
     const study = file.study;
     if (typeof study !== "object" || study === null || !Array.isArray(study.results) || !Array.isArray(study.shown)) return null;
-    return { results: study.results, shown: study.shown, exams: Array.isArray(study.exams) ? study.exams : [] };
+    const exams = study.exams === undefined ? [] : study.exams;
+    if (!study.results.every(isResult) || !study.shown.every((id) => typeof id === "string")) return null;
+    if (!Array.isArray(exams) || !exams.every(isExam)) return null;
+    return { results: study.results, shown: study.shown, exams };
 }
 
 /** Adds what `b` has and `a` lacks; nothing in `a` is dropped, and merging the same file again changes nothing. */

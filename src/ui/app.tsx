@@ -141,7 +141,8 @@ function Home({ bank, study, onPlay, onBank, onStudy }: {
                     if (backup === null) return setRestored({ text: "That is not a Study Studio backup.", ok: false });
                     const merged = mergeStudy(study, backup);
                     onStudy(merged);
-                    setRestored({ text: `Restored: ${merged.results.length - study.results.length} answers added.`, ok: true });
+                    const added = merged.results.length - study.results.length;
+                    setRestored({ text: `Restored: ${added} ${added === 1 ? "answer" : "answers"} added.`, ok: true });
                 })()}>Restore from a backup</FileButton>
             </section>
         </main>

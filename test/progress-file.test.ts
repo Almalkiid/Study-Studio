@@ -20,6 +20,15 @@ describe("progress file", () => {
         for (const text of [testPrep, "{}", "\"x\"", "not json", wrongVersion]) expect(readProgressFile(text)).toBeNull();
     });
 
+    it("rejects files with malformed entries", () => {
+        const file = (study: unknown) => JSON.stringify({ format: "study-studio-progress", schemaVersion: 1, study });
+        const { at: _at, ...noAt } = result("Apples", "A0", 1);
+        expect(readProgressFile(file({ results: [null], shown: [] }))).toBeNull();
+        expect(readProgressFile(file({ results: [noAt], shown: [] }))).toBeNull();
+        expect(readProgressFile(file({ results: [], shown: [3] }))).toBeNull();
+        expect(readProgressFile(file({ results: [], shown: [], exams: [{ id: "x", at: 1 }] }))).toBeNull();
+    });
+
     it("reads a missing exams list as empty", () => {
         const text = JSON.stringify({ format: "study-studio-progress", schemaVersion: 1, study: { results: [], shown: [] } });
         expect(readProgressFile(text)).toEqual(emptyStudy());
