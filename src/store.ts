@@ -44,25 +44,35 @@ export async function loadFrom(
     return { bank: bank === undefined ? null : withFullNames(bank), study: study ?? emptyStudy(), pack: pack ?? null };
 }
 
-/** The question bank, the study record and the card pack, kept in this browser. */
-export async function load(): Promise<{ bank: Bank | null; study: Study; pack: Pack | null }> {
-    try {
-        return await loadFrom(own, legacy);
-    } catch {
-        // Private windows and full storage still open the app; nothing is kept
-        return { bank: null, study: emptyStudy(), pack: null };
-    }
+/** The result of load(); readFailed means nothing could be read and nothing will be saved this session. */
+export type Loaded = { bank: Bank | null; study: Study; pack: Pack | null; readFailed: boolean };
+
+/** Load and save functions over one pair of stores. After a failed read they save nothing, so an unread record is never overwritten. */
+export function makeStorage(ownKv: Kv, legacyKv: Kv) {
+    let writable = true;
+    return {
+        /** The question bank, the study record and the card pack, kept in this browser. */
+        async load(): Promise<Loaded> {
+            try {
+                return { ...(await loadFrom(ownKv, legacyKv)), readFailed: false };
+            } catch {
+                // Private windows and full storage still open the app; nothing is kept
+                writable = false;
+                return { bank: null, study: emptyStudy(), pack: null, readFailed: true };
+            }
+        },
+        saveStudy: (study: Study): Promise<void> => writable ? ownKv.set("study", study).catch(() => undefined) : Promise.resolve(),
+        /** Rejects when it cannot save, so the caller does not use a pack that was not kept. */
+        savePack: (pack: Pack): Promise<void> => writable ? ownKv.set("pack", pack) : Promise.reject(new Error("saving is off")),
+        /** Reads a Test Prep Studio question file and keeps its bank. null when the file is not one. */
+        async openQuestionFile(text: string): Promise<Bank | null> {
+            const backup = readBackup(text);
+            if (backup === null) return null;
+            const bank = withFullNames(backup.bank);
+            if (writable) await ownKv.set("bank", bank).catch(() => undefined);
+            return bank;
+        },
+    };
 }
 
-export const saveStudy = (study: Study) => own.set("study", study).catch(() => undefined);
-
-export const savePack = (pack: Pack) => own.set("pack", pack);
-
-/** Reads a Test Prep Studio question file and keeps its bank. null when the file is not one. */
-export async function openQuestionFile(text: string): Promise<Bank | null> {
-    const backup = readBackup(text);
-    if (backup === null) return null;
-    const bank = withFullNames(backup.bank);
-    await own.set("bank", bank).catch(() => undefined);
-    return bank;
-}
+export const { load, saveStudy, savePack, openQuestionFile } = makeStorage(own, legacy);

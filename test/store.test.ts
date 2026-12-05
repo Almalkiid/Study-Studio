@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { withFullNames } from "../src/core/hock";
 import type { Pack } from "../src/core/pack";
 import { emptyStudy, type Study } from "../src/core/rounds";
-import { loadFrom, type Kv } from "../src/store";
+import { loadFrom, makeStorage, type Kv } from "../src/store";
 import type { Bank } from "../src/core/types";
 
 const mem = (init: Record<string, unknown> = {}) => {
@@ -61,5 +61,30 @@ describe("loading Study Studio's data", () => {
         const result = await loadFrom(own.kv, legacy.kv);
         expect(result.study).toEqual(study(1));
         expect(result.bank).toEqual(withFullNames(bank));
+    });
+});
+
+describe("saving after a failed read", () => {
+    it("reports readFailed and writes nothing when the saved progress could not be read", async () => {
+        const own = mem();
+        const legacy = mem({ study: study(1) });
+        legacy.kv.get = async () => { throw new Error("blocked"); };
+        const storage = makeStorage(own.kv, legacy.kv);
+        const result = await storage.load();
+        expect(result).toEqual({ bank: null, study: emptyStudy(), pack: null, readFailed: true });
+        await storage.saveStudy(study(2));
+        await expect(storage.savePack({ subject: "x", topics: [] } as Pack)).rejects.toThrow();
+        const file = JSON.stringify({ app: "test-prep-studio", version: 1, bank, progress: { attempts: [], settings: { setSize: 10 } } });
+        expect(await storage.openQuestionFile(file)).not.toBeNull();
+        expect(own.writes).toEqual([]);
+        expect(legacy.writes).toEqual([]);
+    });
+
+    it("keeps saving enabled after a normal load", async () => {
+        const own = mem();
+        const storage = makeStorage(own.kv, mem().kv);
+        expect((await storage.load()).readFailed).toBe(false);
+        await storage.saveStudy(study(3));
+        expect(own.writes).toEqual(["study"]);
     });
 });

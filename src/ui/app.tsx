@@ -30,14 +30,14 @@ type Screen =
     | { name: "done" };
 
 function App() {
-    const [data, setData] = useState<{ bank: Bank | null; study: Study; pack: Pack } | null>(null);
+    const [data, setData] = useState<{ bank: Bank | null; study: Study; pack: Pack; readFailed: boolean } | null>(null);
     const [screen, setScreen] = useState<Screen>({ name: "map" });
     useEffect(() => { void load().then((d) => setData({ ...d, pack: d.pack ?? bundled })); }, []);
     useEffect(() => { if (screen.name !== "map") scrollTo(0, 0); }, [screen]);
     if (data === null) return null;
-    const { bank, study, pack } = data;
+    const { bank, study, pack, readFailed } = data;
     const keep = (next: Study) => {
-        setData({ bank, study: next, pack });
+        setData((d) => d && { ...d, study: next });
         void saveStudy(next);
     };
 
@@ -74,8 +74,8 @@ function App() {
     }
     if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} onMap={toMap} onAgain={() => play(screen.node)} />;
     if (screen.name === "done") return <Done study={study} onMore={playCurrent} onHome={toMap} />;
-    return <Home bank={bank} study={study} pack={pack} onPlay={play} onBank={(b) => setData({ bank: b, study, pack })}
-        onPack={(p) => setData({ bank, study, pack: p })} onStudy={keep} />;
+    return <Home bank={bank} study={study} pack={pack} readFailed={readFailed} onPlay={play} onBank={(b) => setData((d) => d && { ...d, bank: b })}
+        onPack={(p) => setData((d) => d && { ...d, pack: p })} onStudy={keep} />;
 }
 
 /** Local date as YYYY-MM-DD, for file names. */
@@ -94,8 +94,8 @@ function streak(study: Study, now: number): number {
     return count;
 }
 
-function Home({ bank, study, pack, onPlay, onBank, onPack, onStudy }: {
-    bank: Bank | null; study: Study; pack: Pack; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onPack: (p: Pack) => void; onStudy: (s: Study) => void;
+function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }: {
+    bank: Bank | null; study: Study; pack: Pack; readFailed: boolean; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onPack: (p: Pack) => void; onStudy: (s: Study) => void;
 }) {
     const [notice, setNotice] = useState("");
     const [opened, setOpened] = useState<{ text: string; ok: boolean } | null>(null);
@@ -118,6 +118,7 @@ function Home({ bank, study, pack, onPlay, onBank, onPack, onStudy }: {
                     </div>
                 </div>
             </section>
+            {readFailed && <p class="note bad">Your saved progress could not be read. Nothing will be saved until you reopen the app.</p>}
             {bank === null ? (
                 <section class="card">
                     <span class="emblem"><Icon name="file" /></span>
