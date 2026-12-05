@@ -1,4 +1,4 @@
-/** What a card asks you to do. Every kind ends in a tap and a short answer. */
+/** What a card does. "explain" teaches one idea; the others ask a question. Every kind ends in a tap and a short answer. */
 export type CardKind = "explain" | "myth" | "pick" | "scenario" | "spot";
 
 export interface Card {
@@ -26,7 +26,8 @@ export interface Pack {
     topics: TopicPack[];
 }
 
-const ENOUGH = 4;
+/** A new round opens with 2 explanations then 2 questions; another angle is 1 of each, twice */
+const NEEDED = 2;
 const MYTH = ["Myth", "Fact"];
 
 /** Everything wrong with a pack, one line each. Empty when it is fine. */
@@ -36,10 +37,15 @@ export function checkPack(value: unknown): string[] {
     const problems: string[] = [];
     const seen = new Set<string>();
     for (const topic of pack.topics) {
-        const normal = topic.cards.filter((c) => c.angle !== true).length;
-        const angle = topic.cards.length - normal;
-        if (normal < ENOUGH) problems.push(`${topic.topic}: needs ${ENOUGH} normal cards, has ${normal}`);
-        if (angle < ENOUGH) problems.push(`${topic.topic}: needs ${ENOUGH} angle cards, has ${angle}`);
+        const groups: [string, Card[]][] = [
+            ["explanations", topic.cards.filter((c) => c.angle !== true && c.kind === "explain")],
+            ["questions", topic.cards.filter((c) => c.angle !== true && c.kind !== "explain")],
+            ["angle explanations", topic.cards.filter((c) => c.angle === true && c.kind === "explain")],
+            ["angle questions", topic.cards.filter((c) => c.angle === true && c.kind !== "explain")],
+        ];
+        for (const [name, cards] of groups) {
+            if (cards.length < NEEDED) problems.push(`${topic.topic}: needs ${NEEDED} ${name}, has ${cards.length}`);
+        }
         for (const c of topic.cards) {
             if (seen.has(c.id)) problems.push(`${c.id}: id used twice`);
             seen.add(c.id);

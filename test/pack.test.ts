@@ -10,8 +10,10 @@ const card = (id: string, more: Partial<Card> = {}): Card =>
 const topic = (name: string, prefix: string) => ({
     unit: "Study Unit 1: Fruit", topic: name,
     cards: [
-        ...[1, 2, 3, 4].map((i) => card(`${prefix}${i}`)),
-        ...[5, 6, 7, 8].map((i) => card(`${prefix}${i}`, { angle: true })),
+        ...[1, 2].map((i) => card(`${prefix}${i}`, { kind: "explain" })),
+        ...[3, 4].map((i) => card(`${prefix}${i}`)),
+        ...[5, 6].map((i) => card(`${prefix}${i}`, { kind: "explain", angle: true })),
+        ...[7, 8].map((i) => card(`${prefix}${i}`, { angle: true })),
     ],
 });
 const valid = (): Pack => ({ subject: "CIA Part 2", topics: [topic("Apples", "a"), topic("Pears", "p")] });
@@ -30,15 +32,20 @@ describe("checking a card pack", () => {
         p.topics[0].cards[0].answer = 2;
         expect(checkPack(p)).toEqual(["a1: answer is not one of the choices"]);
     });
-    it("reports a topic with too few normal cards", () => {
+    it("reports a topic with too few explanations to open a new round", () => {
         const p = valid();
         p.topics[0].cards.splice(0, 1);
-        expect(checkPack(p)).toEqual(["Apples: needs 4 normal cards, has 3"]);
+        expect(checkPack(p)).toEqual(["Apples: needs 2 explanations, has 1"]);
+    });
+    it("reports a topic with too few question cards from another angle", () => {
+        const p = valid();
+        p.topics[0].cards.splice(7, 1);
+        expect(checkPack(p)).toEqual(["Apples: needs 2 angle questions, has 1"]);
     });
     it("reports a myth card whose choices are not Myth and Fact", () => {
         const p = valid();
-        p.topics[0].cards[0].kind = "myth";
-        expect(checkPack(p)).toEqual(["a1: a myth card's choices are Myth, Fact"]);
+        p.topics[0].cards[2].kind = "myth";
+        expect(checkPack(p)).toEqual(["a3: a myth card's choices are Myth, Fact"]);
     });
     it("reports text too long for a phone card", () => {
         const p = valid();

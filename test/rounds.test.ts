@@ -7,8 +7,11 @@ import type { Bank, Question } from "../src/core/types";
 const DAY = 86_400_000;
 const NOON = new Date(2026, 11, 5, 12).getTime();
 const UNIT = "Study Unit 1: Fruit";
-const cards = (prefix: string): Card[] => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({
-    id: `${prefix}${i}`, kind: "pick", prompt: "?", choices: ["A", "B"], answer: 0, why: ".", angle: i > 4 ? true : undefined,
+// Per topic: 1–2 explain and 3–4 pick as normal cards, 5–6 explain and 7–8 pick as angle cards. Questions come first in the
+// pack on purpose, to show that a round still opens with its explanations.
+const cards = (prefix: string): Card[] => [3, 1, 4, 2, 7, 5, 8, 6].map((i) => ({
+    id: `${prefix}${i}`, kind: [1, 2, 5, 6].includes(i) ? "explain" : "pick", prompt: "?", choices: ["A", "B"], answer: 0, why: ".",
+    angle: i > 4 ? true : undefined,
 }));
 const pack: Pack = { subject: "Test", topics: ["Apples", "Pears"].map((topic) => ({ unit: UNIT, topic, cards: cards(topic[0]) })) };
 const question = (topic: string, i: number): Question => ({
@@ -24,41 +27,42 @@ function play(study: Study, right: boolean, sure: boolean, at: number): Study {
 }
 
 describe("choosing the next round", () => {
-    it("starts with the first topic's four normal cards and one of its questions", () => {
+    it("opens a new topic with a guess, then its two explanations, then one more question card and one of its questions", () => {
         const round = nextRound(pack, bank, emptyStudy(), NOON, first())!;
         expect(round.mode).toBe("new");
         expect(round.topic.topic).toBe("Apples");
-        expect(round.cards.map((c) => c.id)).toEqual(["A1", "A2", "A3", "A4"]);
+        expect(round.cards.map((c) => c.id)).toEqual(["A3", "A1", "A2", "A4"]);
         expect(round.question?.topic).toBe("Apples");
     });
     it("right and sure moves on to a new topic", () => {
         const round = nextRound(pack, bank, play(emptyStudy(), true, true, NOON), NOON, first())!;
         expect([round.topic.topic, round.mode]).toEqual(["Pears", "new"]);
     });
-    it("right but unsure gives two cards from another angle on the same topic, and a different question", () => {
+    it("right but unsure gives one new explanation and one question card on the same topic, and a different question", () => {
         const study = play(emptyStudy(), true, false, NOON);
         const round = nextRound(pack, bank, study, NOON, first())!;
         expect([round.topic.topic, round.mode]).toEqual(["Apples", "angle"]);
-        expect(round.cards.map((c) => c.id)).toEqual(["A5", "A6"]);
+        expect(round.cards.map((c) => c.id)).toEqual(["A5", "A7"]);
         expect(round.question?.id).not.toBe(study.results[0].questionId);
     });
     it("one wrong answer also gives another angle, and the next one shows angle cards not seen yet", () => {
         let study = play(emptyStudy(), false, true, NOON);
-        expect(nextRound(pack, bank, study, NOON, first())!.cards.map((c) => c.id)).toEqual(["A5", "A6"]);
+        expect(nextRound(pack, bank, study, NOON, first())!.cards.map((c) => c.id)).toEqual(["A5", "A7"]);
         study = play(study, true, false, NOON + 1);
-        expect(nextRound(pack, bank, study, NOON + 2, first())!.cards.map((c) => c.id)).toEqual(["A7", "A8"]);
+        expect(nextRound(pack, bank, study, NOON + 2, first())!.cards.map((c) => c.id)).toEqual(["A6", "A8"]);
     });
     it("two wrong answers in a row mark the topic weak and move on", () => {
         const study = play(play(emptyStudy(), false, true, NOON), false, true, NOON + 1);
         expect(topicState(study, "Apples", NOON + 2)).toBe("weak");
         expect(nextRound(pack, bank, study, NOON + 2, first())!.topic.topic).toBe("Pears");
     });
-    it("a known topic comes back for review three days later, before anything else", () => {
+    it("a known topic comes back three days later as a review of two question cards, before anything else", () => {
         const study = play(emptyStudy(), true, true, NOON);
         expect(topicState(study, "Apples", NOON + 2 * DAY)).toBe("known");
         expect(topicState(study, "Apples", NOON + 3 * DAY)).toBe("due");
         const round = nextRound(pack, bank, study, NOON + 3 * DAY, first())!;
-        expect([round.topic.topic, round.mode, round.cards.length]).toEqual(["Apples", "review", 2]);
+        expect([round.topic.topic, round.mode]).toEqual(["Apples", "review"]);
+        expect(round.cards.map((c) => c.id)).toEqual(["A3", "A4"]);
     });
     it("offers a weak topic again once the others are done", () => {
         let study = play(play(emptyStudy(), false, true, NOON), false, true, NOON + 1);

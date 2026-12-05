@@ -57,13 +57,25 @@ export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: numb
     for (const state of ORDER) {
         const topic = usable.find((t) => topicState(study, t.topic, now) === state);
         if (topic === undefined) continue;
-        const normal = topic.cards.filter((c) => c.angle !== true);
-        const angle = topic.cards.filter((c) => c.angle === true);
         const mode: Mode = state === "due" ? "review" : state === "new" ? "new" : "angle";
-        const cards = mode === "new" ? normal : leastSeen(mode === "review" ? normal : angle, study, 2);
-        return { topic, mode, cards, question: bank === null ? null : pickCheck(bank, topic, study, random) };
+        return { topic, mode, cards: cardsFor(topic, mode, study), question: bank === null ? null : pickCheck(bank, topic, study, random) };
     }
     return null;
+}
+
+/**
+ * A new topic: a guess first (asking before teaching helps that point stick), then 2 explanations, then 1 more question.
+ * Another angle: 1 new explanation, then 1 question. A review tests memory, so it is 2 questions and no explanation.
+ */
+function cardsFor(topic: TopicPack, mode: Mode, study: Study): Card[] {
+    const pick = (angle: boolean, explain: boolean) =>
+        topic.cards.filter((c) => (c.angle === true) === angle && (c.kind === "explain") === explain);
+    if (mode === "new") {
+        const [guess, after] = pick(false, false);
+        return [guess, ...pick(false, true).slice(0, 2), after];
+    }
+    if (mode === "angle") return [...leastSeen(pick(true, true), study, 1), ...leastSeen(pick(true, false), study, 1)];
+    return leastSeen(pick(false, false), study, 2);
 }
 
 /** Cards never shown come first, then those shown longest ago, keeping the pack's order. */
