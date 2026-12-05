@@ -24,14 +24,22 @@ const legacy: Kv = { get: <T,>(key: string) => get<T>(key), set: () => Promise.r
 export async function loadFrom(
     ownKv: Kv, legacyKv: Kv,
 ): Promise<{ bank: Bank | null; study: Study; pack: Pack | null }> {
-    let [bank, study, pack] = await Promise.all([ownKv.get<Bank>("bank"), ownKv.get<Study>("study"), ownKv.get<Pack>("pack")]);
+    const pack = await ownKv.get<Pack>("pack");
+    let [bank, study] = await Promise.all([ownKv.get<Bank>("bank"), ownKv.get<Study>("study")]);
     if (study === undefined) {
         const old = await legacyKv.get<Study>("study");
-        if (old !== undefined) { study = old; await ownKv.set("study", old); }
+        if (old !== undefined) {
+            study = old;
+            // A failed copy must not lose the record just read; it is copied again next load
+            await ownKv.set("study", old).catch(() => undefined);
+        }
     }
     if (bank === undefined) {
         const old = await legacyKv.get<Bank>("bank");
-        if (old !== undefined) { bank = withFullNames(old); await ownKv.set("bank", bank); }
+        if (old !== undefined) {
+            bank = withFullNames(old);
+            await ownKv.set("bank", bank).catch(() => undefined);
+        }
     }
     return { bank: bank === undefined ? null : withFullNames(bank), study: study ?? emptyStudy(), pack: pack ?? null };
 }
