@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { checkPack, type Card, type Pack } from "../src/core/pack";
-import unit14 from "../packs/cia-part-2-unit-14.json";
 
 const card = (id: string, more: Partial<Card> = {}): Card =>
     ({ id, kind: "pick", prompt: "Which?", choices: ["A", "B"], answer: 0, why: "Because.", ...more });
@@ -52,8 +51,18 @@ describe("checking a card pack", () => {
         p.topics[0].cards[0].why = "x".repeat(241);
         expect(checkPack(p)).toEqual(["a1: why is over 240 characters"]);
     });
-    it("passes the Unit 14 pack", () => {
-        expect(checkPack(unit14)).toEqual([]);
+    it("reports a page that is not a page number", () => {
+        const p = valid();
+        p.topics[0].cards[0].page = 0;
+        p.topics[0].cards[1].page = 12;
+        expect(checkPack(p)).toEqual(["a1: page is not a page number"]);
+    });
+    it("passes every pack in packs/, and keeps topics unique across them", () => {
+        const packs = Object.values(import.meta.glob("../packs/*.json", { eager: true, import: "default" })) as Pack[];
+        expect(packs.length).toBeGreaterThan(1);
+        for (const pack of packs) expect(checkPack(pack)).toEqual([]);
+        const keys = packs.flatMap((pk) => pk.topics.map((t) => `${t.unit}\n${t.topic}`));
+        expect(new Set(keys).size).toBe(keys.length);
     });
 });
 
@@ -62,5 +71,6 @@ const bankFile = process.env.BANK_FILE ?? "";
 it.runIf(existsSync(bankFile))("names every topic exactly as the bank does", () => {
     const { bank } = JSON.parse(readFileSync(bankFile, "utf8")) as { bank: { questions: { unit: string; topic: string }[] } };
     const known = new Set(bank.questions.map((q) => `${q.unit}\n${q.topic}`));
-    expect((unit14 as Pack).topics.filter((t) => !known.has(`${t.unit}\n${t.topic}`)).map((t) => t.topic)).toEqual([]);
+    const packs = Object.values(import.meta.glob("../packs/*.json", { eager: true, import: "default" })) as Pack[];
+    expect(packs.flatMap((pk) => pk.topics).filter((t) => !known.has(`${t.unit}\n${t.topic}`)).map((t) => t.topic)).toEqual([]);
 });

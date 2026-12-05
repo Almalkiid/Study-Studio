@@ -188,3 +188,9 @@
 @keyframes hop { 50% { transform: translateY(-3px); } }
 @keyframes bob { 50% { transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .node.current .face, .node.due .face, .start-bubble { animation: none; } }
+
+/* The source page: a faint "p. 12" in the corner, the full reference on tap */
+.feed-card { position: relative; }
+.feed-card .source { position: absolute; top: 14px; right: 14px; padding: 4px 8px; border: 0; border-radius: 10px; background: none;
+    color: var(--muted); font-size: 11px; font-weight: 600; opacity: 0.55; -webkit-tap-highlight-color: transparent; }
+.feed-card .source[aria-label]:active, .feed-card .source:focus-visible { opacity: 1; background: var(--line); }

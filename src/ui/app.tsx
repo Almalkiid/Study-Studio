@@ -6,12 +6,14 @@ import type { Card, CardKind, Pack } from "../core/pack";
 import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, stageRound, type Study, topicState } from "../core/rounds";
 import { dayOf, examScore } from "../core/score";
 import type { Bank, Question } from "../core/types";
-import unit14 from "../../packs/cia-part-2-unit-14.json";
+
 import { load, openQuestionFile, saveStudy } from "../store";
 import { Bloom, FileButton, Icon, IconButton } from "./parts";
 import { Scenery } from "./scenery";
 
-const pack = unit14 as Pack;
+/** Every card pack in packs/, joined into one: each file holds one or more units of the same subject. */
+const packs = Object.values(import.meta.glob("../../packs/*.json", { eager: true, import: "default" })) as Pack[];
+const pack: Pack = { subject: packs[0].subject, source: packs.find((p) => p.source)?.source, topics: packs.flatMap((p) => p.topics) };
 const letter = (i: number) => "ABCDEFGH"[i];
 
 export function mount(root: Element) {
@@ -247,7 +249,7 @@ function Feed({ round, onDone, onClose }: { round: Round; onDone: () => void; on
             </header>
             {shown.map((card, i) => (
                 <section class="slide" key={card.id} ref={(el) => { slides.current[i] = el; }}>
-                    <FeedCard card={card} topic={round.topic.topic} pick={picks[i]} onPick={(p) => {
+                    <FeedCard card={card} topic={round.topic.topic} unit={round.topic.unit} pick={picks[i]} onPick={(p) => {
                         if (picks[i] !== undefined) return;
                         setPicks([...picks, p]);
                         if (i + 1 < round.cards.length) setTimeout(() => goTo(i + 1), 1400);
@@ -261,7 +263,8 @@ function Feed({ round, onDone, onClose }: { round: Round; onDone: () => void; on
     );
 }
 
-function FeedCard({ card, topic, pick, onPick }: { card: Card; topic: string; pick: number | undefined; onPick: (i: number) => void }) {
+function FeedCard({ card, topic, unit, pick, onPick }: { card: Card; topic: string; unit: string; pick: number | undefined; onPick: (i: number) => void }) {
+    const [source, setSource] = useState(false);
     const graded = card.kind !== "explain";
     const done = pick !== undefined;
     const right = pick === card.answer;
@@ -270,6 +273,11 @@ function FeedCard({ card, topic, pick, onPick }: { card: Card; topic: string; pi
         <article class={`feed-card kind-${card.kind}`}>
             <div class="row">
                 <span class="kind"><span class="glyph"><Glyph d={kind.icon} /></span>{kind.label}</span>
+                {card.page !== undefined && (
+                    <button class="source" aria-label={`Source: page ${card.page}`} onClick={() => setSource(!source)}>
+                        {source ? `${pack.source ?? "Book"} · ${unit.replace(/^Study Unit (\d+):.*$/, "Unit $1")} · page ${card.page}` : `p. ${card.page}`}
+                    </button>
+                )}
             </div>
             <span class="topic-line">{topic}</span>
             <h1>{card.prompt}</h1>
