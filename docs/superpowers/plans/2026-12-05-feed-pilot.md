@@ -113,11 +113,11 @@ Rules for `checkPack`:
 - Consumes: `Pack`, `Card` (Task 2), and `Question`, `Bank` (`types.ts`)
 - Produces:
   - `interface CheckResult { topic: string; questionId: string; right: boolean; sure: boolean; at: number }`
-  - `interface Study { results: CheckResult[]; roundsByDay: Record<number, number> }`
+  - `interface Study { results: CheckResult[]; shown: string[] }` (built: `shown` replaces `roundsByDay`, because angle cards must not repeat and rounds per day come from `results`)
   - `type Mode = "new" | "angle" | "review"`
   - `interface Round { topic: TopicPack; mode: Mode; cards: Card[]; question: Question | null }`
   - `nextRound(pack: Pack, bank: Bank | null, study: Study, now: number, random?: () => number): Round | null` returns `null` when every topic is done and none is due for review.
-  - `finishRound(study: Study, result: CheckResult): Study`
+  - `finishRound(study: Study, round: Round, result: CheckResult): Study`, plus `emptyStudy()`
   - `topicState(study: Study, topic: string, now: number): "new" | "learning" | "known" | "due" | "weak"`
   - `roundsToday(study: Study, now: number): number`
   - `pickCheck(bank: Bank, topic: string, study: Study, random?): Question | null`
