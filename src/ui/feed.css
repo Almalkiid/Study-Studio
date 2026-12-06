@@ -107,17 +107,20 @@
 
 /* The saga map: worlds are sections, areas are units, stops are topics, bosses, towers and the castle */
 .map-page { padding-bottom: 80px; }
-.saga { display: flex; flex-direction: column; gap: 22px; }
+/* The map climbs: World 1 sits at the bottom and the castle at the top, so every list below runs bottom to top. */
+.saga { display: flex; flex-direction: column-reverse; gap: 22px; }
+.saga > .note { order: 1; }
 .world { --w: #3fae5a; --w-top: #6fd884; --w-edge: #26803d; --w-ink: #1c6b31; --w-soft: #e3f7e6; --ground: #eaf8e4;
-    position: relative; overflow: hidden; border-radius: 32px; padding: 16px 14px 34px; border: 1px solid var(--line); box-shadow: var(--shadow);
-    background: radial-gradient(140% 40% at 50% 0%, color-mix(in srgb, var(--w) 22%, transparent), transparent 70%),
-        linear-gradient(var(--card), var(--ground)); }
+    position: relative; overflow: hidden; border-radius: 32px; padding: 34px 14px 16px; border: 1px solid var(--line); box-shadow: var(--shadow);
+    display: flex; flex-direction: column-reverse;
+    background: radial-gradient(140% 40% at 50% 100%, color-mix(in srgb, var(--w) 22%, transparent), transparent 70%),
+        linear-gradient(to top, var(--card), var(--ground)); }
 .world-1 { --w: #1ea8c9; --w-top: #5fd3ee; --w-edge: #137a94; --w-ink: #0d6378; --w-soft: #dff4fa; --ground: #e2f4f8; }
 .world-2 { --w: #f08a24; --w-top: #ffb862; --w-edge: #b85d10; --w-ink: #9a4a0a; --w-soft: #fdebd8; --ground: #fbeedd; }
 @media (prefers-color-scheme: dark) {
     .world { --ground: color-mix(in srgb, var(--w) 10%, var(--card)); --w-soft: color-mix(in srgb, var(--w) 22%, transparent); --w-ink: var(--w-top); }
 }
-.world-banner { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 14px; margin: -4px -2px 6px; border-radius: 22px;
+.world-banner { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 14px; margin: 6px -2px -4px; border-radius: 22px;
     background: var(--w); color: #fff; box-shadow: 0 5px 0 var(--w-edge); }
 .world-banner .topic-line { color: rgb(255 255 255 / 80%); }
 .world-banner .glyph { background: rgb(255 255 255 / 20%); color: #fff; width: 44px; height: 44px; border-radius: 14px; }
@@ -125,9 +128,9 @@
 .world-count { display: flex; flex-direction: column; align-items: flex-end; font-weight: 800; font-size: 15px; }
 .world-count small { display: inline-flex; align-items: center; gap: 3px; color: #fff3b0; font-size: 13px; }
 .world-count small svg { width: 14px; height: 14px; fill: currentColor; }
-.path { position: relative; display: flex; flex-direction: column; align-items: center; }
-.stop-wrap { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; }
-.area { position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 10px; margin: 22px 0 6px; color: var(--w-ink); font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+.path { position: relative; display: flex; flex-direction: column-reverse; align-items: center; }
+.stop-wrap { position: relative; display: flex; flex-direction: column-reverse; align-items: center; width: 100%; }
+.area { position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 10px; margin: 6px 0 22px; color: var(--w-ink); font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
 .area::before, .area::after { content: ""; flex: 1; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--w) 30%, transparent); }
 .area span { max-width: 75%; text-align: center; }
 .scenery { position: absolute; z-index: 0; top: 0; width: 116px; height: 116px; pointer-events: none; filter: drop-shadow(0 6px 6px rgb(0 0 0 / 10%)); }
