@@ -226,7 +226,7 @@ function SagaMap({ bank, study, pack, onPlay }: { bank: Bank; study: Study; pack
                                         {n.kind === "castle" && <div class="area"><span>The final exam</span></div>}
                                         <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>
                                         {i % 3 === 0 && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
-                                        <div class={`stop${open === n.id ? " opened" : ""}`} style={{ transform: `translateX(${shift * 48}px)` }}>
+                                        <div class={`stop${open === n.id ? " opened" : ""}${i === own.length - 1 ? " top" : ""}`} style={{ transform: `translateX(${shift * 48}px)`, "--shift": `${shift * 48}px` }}>
                                             {st.current && open !== n.id && <span class="start-bubble">{n.kind === "stage" ? "Start" : "Take it"}</span>}
                                             <button class={`node ${n.kind} ${state}${st.due ? " due" : ""}`} aria-label={title} aria-expanded={open === n.id}
                                                 onClick={() => setOpen(open === n.id ? null : n.id)}>
