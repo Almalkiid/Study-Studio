@@ -183,6 +183,13 @@
 .pop .muted { color: rgb(255 255 255 / 85%); }
 .pop.locked, .pop.soon { background: var(--card); color: inherit; box-shadow: 0 6px 0 var(--edge), 0 16px 30px rgb(0 0 0 / 14%); border: 1.5px solid var(--edge); }
 .pop.locked::before, .pop.soon::before { border-bottom-color: var(--edge); }
+/* The map climbs, so a stop's card opens above it, toward the next stops; the top stop of each world has no room above and opens below.
+   The card is centred on the path, not on the stop, so it never sticks out past the world's edge; its arrow still points at the stop. */
+.pop { translate: calc(-50% - var(--shift, 0px)) 0; }
+.pop::before { left: calc(50% + var(--shift, 0px)); }
+.stop:not(.top) .pop { top: auto; bottom: calc(100% - 8px); }
+.stop:not(.top) .pop::before { top: auto; bottom: -9px; border-bottom: 0; border-top: 9px solid var(--w); }
+.stop:not(.top) .pop.locked::before, .stop:not(.top) .pop.soon::before { border-top-color: var(--edge); }
 .pop.locked .muted, .pop.soon .muted { color: var(--muted); }
 .pop .main { background: #fff; color: var(--w-ink); box-shadow: 0 4px 0 rgb(0 0 0 / 15%); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
 
