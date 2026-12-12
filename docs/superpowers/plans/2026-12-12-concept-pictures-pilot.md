@@ -176,7 +176,7 @@ Layout per shape:
 - Clone `Almalkiid/study-studio-content-private` to the scratchpad.
 - Create there: `pictures/unit-03.json`, a map from card id to Picture, and `scripts/merge-pictures.mjs`.
 - Modify there: `packs/cia-part-2-unit-03.json` and `cia-part-2.pack.json`.
-- Source: `/Volumes/SSD-1TB/3. Work/Professional Development/CIA/Part 2 - Practice of Internal Auditing/Section A - Engagement Planning/Unit 03 - Assessing Key Risks and Controls During Planning/HOCK Unit 03 - Assessing Key Risks and Controls During Planning.pdf`, read locally.
+- Source: the unit's study book on Ed's own disk, read locally and never copied.
 
 **Interfaces:**
 - Consumes: the Task 1 rules. Validation runs through `readPackFile` from this repo's `src/core/pack.ts`.

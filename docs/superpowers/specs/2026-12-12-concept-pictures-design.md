@@ -52,7 +52,7 @@ Evidence behind the choice (checked 12 Dec 2026 by Claude, Codex and a web searc
 **Pack format.** A card may carry an optional `picture`:
 
 ```json
-"picture": { "shape": "timeline", "labels": ["Data lost: RPO", "Failure", "Downtime: RTO"] }
+"picture": { "shape": "timeline", "labels": ["Before the point", "The point", "After the point"] }
 ```
 
 - **Shapes (first set):**
