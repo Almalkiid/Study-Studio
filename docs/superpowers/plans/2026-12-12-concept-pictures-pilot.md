@@ -24,6 +24,8 @@
 - Pictures only where the idea has a shape. No decorative pictures.
 - Branch `design/concept-pictures`, which sits on `m0-release-b` (PR #8). Commits are authored `Almalkiid <almalkiid1617@gmail.com>`, with no AI attribution lines.
 
+**Deferred:** a "decision branch" shape (if X → Y, else Z), suggested by Gemini Neon. Add it if Unit 3 needs it, or after the pilot.
+
 ## Review Focus
 
 1. **A label long enough to wrap.** At 28 characters on a 375 px screen, the text must stay inside its box. → Task 3 browser check, using a 28-character label in every shape.
@@ -43,7 +45,7 @@
 **Interfaces:**
 - Produces:
   - `type Shape = "split" | "flow" | "cycle" | "timeline" | "join" | "layers" | "matrix"`
-  - `interface Picture { shape: Shape; labels: string[] }`
+  - `interface Picture { shape: Shape; labels: string[]; decoys?: string[] }`. `decoys` holds 2–4 plausible wrong labels for the blank question. They are never drawn.
   - `const SHAPES: Record<Shape, { min: number; max: number }>`
   - `const LABEL_MAX = 28`
   - `checkPicture(id: string, p: unknown): string[]`
@@ -57,11 +59,11 @@ Label counts, with label order meaning:
 |---|---|---|
 | split | 2 | left, right |
 | flow | 2–5 | in order |
-| cycle | 3–6 | in order |
+| cycle | 3–5 | in order |
 | timeline | 3 | before, the point, after |
 | join | 3–5 | the parts, then the result last |
 | layers | 2–4 | bottom first |
-| matrix | 6 | x-axis, y-axis, then the cells top-left, top-right, bottom-left, bottom-right |
+| matrix | 6 | x-axis, y-axis, then the cells top-left, top-right, bottom-left, bottom-right. Each axis label must state its direction with "→", e.g. "Impact: low → high". |
 
 `blankable` returns every index except matrix indices 0 and 1.
 
@@ -70,7 +72,9 @@ Label counts, with label order meaning:
   - an unknown shape → `["c1: picture shape \"oval\" is not one of split, flow, cycle, timeline, join, layers, matrix"]`
   - a wrong count → `["c1: a timeline picture needs 3 labels"]`; for ranges, `"needs 2 to 5 labels"`
   - a label of 29 characters → `["c1: picture label is over 28 characters"]`
-  - labels that aren't all non-empty strings → `["c1: picture labels must be words"]`
+  - labels that aren't all strings with non-space text → `["c1: picture labels must be words"]`
+  - a matrix axis without "→" → `["c1: a matrix axis label must show its direction with →"]`
+  - decoys: fewer than 2 or more than 4, over 28 characters, or equal to one of the labels → `["c1: picture decoys must be 2 to 4 new labels of up to 28 characters"]`
   - `blankable` of a matrix → `[2, 3, 4, 5]`; of a flow with 4 labels → `[0, 1, 2, 3]`
 
   In `test/pack.test.ts`:
@@ -101,19 +105,21 @@ The synthetic card:
 - `choices`: the 3 options shuffled with `random`, and `answer` is the hidden label's index among them
 - `why: source.prompt`
 
-Where it comes from and its options:
-- **Source:** a pictured `explain` card of `topic` whose id is in `study.shown`. Choose the one whose `"pic:"+id` was shown longest ago (never shown counts as oldest), ties going by pack order.
-- **Blank:** `i = blankable(picture)[n % length]`, where `n` is the number of times `"pic:"+id` appears in `study.shown`. This rotates the blank across visits.
-- **Wrong options:** first the other labels of the same picture, then labels from same-shape pictures in `topic` and `others`, in pack order, deduplicated and excluding the answer. Take the first 2. With fewer than 2 available, return `null`.
-
-In review mode, `cardsFor` returns `[q1, pictureCard ?? q2]`.
+Where it comes from and its options (revised after the Codex and Gemini Neon reviews, 12 Dec):
+- **Seen marker:** `finishRound` also records `"picseen:"+id` for every pictured explain card in the round. Without it, text read before the picture existed would count as having seen the picture.
+- **Teach before test:** in review mode, if the topic has a pictured explain card with no `"picseen:"` marker, the round is `[that card, q1]`, so the picture is taught first. Otherwise it is `[q1, pictureCard ?? q2]`.
+- **Source:** the candidates are the topic's pictured explain cards that have a `"picseen:"` marker. They are ordered by when `"pic:"+id` was last shown (never counts as oldest), then by pack order. **Try each in turn** and use the first one that yields 3 options. Return `null` only when none does.
+- **Blank:** `i` is chosen with `random` from `blankable(picture)`. Counts in `shown` aren't used, because a restore keeps one copy of each id.
+- **Wrong options:** never a label that is visible on the picture. Use the picture's own `decoys` first, then labels in the **same position** of same-shape pictures in `topic` and `others`, in pack order, deduplicated and excluding the answer. Take the first 2.
 
 - [ ] **Step 1: Write failing tests** with a fixture topic that has made-up labels:
-  - `review replaces the second question with a picture question`: id `pic:e1`, kind `pick`, 3 choices including the hidden label, `choices[answer]` equals `labels[blank]`.
-  - `no picture question before the card was taught`: e1 not in `shown` → today's 2 questions.
-  - `falls back when fewer than 3 options`: the only pictured card is a split, no others → 2 questions.
-  - `rotates the blank`: with `shown` containing `pic:e1` once, `blank` is the second blankable index.
-  - `never blanks a matrix axis`: `blank` is ≥ 2 for a matrix.
+  - `review replaces the second question with a picture question`: `shown` has `picseen:e1`. Expect id `pic:e1`, kind `pick`, 3 choices, `choices[answer]` equal to `labels[blank]`, and `page` copied from e1.
+  - `no visible label is offered as a wrong answer`: none of the 2 wrong choices is in `picture.labels`.
+  - `teaches an unseen picture first`: e1 is in `shown` but has no `picseen:e1` → the round is `[e1, q1]`.
+  - `finishRound records the picture as seen`: the result's `shown` has `picseen:e1` after a round containing e1.
+  - `falls back when fewer than 3 options`: the only seen picture is a split with no decoys and no others → 2 questions.
+  - `an unusable picture does not block a usable one`: the oldest candidate has no options, a newer one has decoys → the newer one is used.
+  - `never blanks a matrix axis`: across 20 random seeds, `blank` is ≥ 2 for a matrix.
   - `new and angle rounds are unchanged`: the existing tests still pass.
 - [ ] **Step 2:** Run `npx vitest run test/rounds.test.ts`. Expected: FAIL, because `pictureCard` isn't exported.
 - [ ] **Step 3:** Implement as specified above. `cardsFor` gains `others` and `random` parameters.
@@ -130,7 +136,10 @@ In review mode, `cardsFor` returns `[q1, pictureCard ?? q2]`.
 
 **Interfaces:**
 - Consumes: `Picture`, `Card.blank`.
-- Produces: `Picture({ picture, blank }: { picture: Picture; blank?: number }): JSX.Element`. It draws an inline `<svg role="img">` with `viewBox` width 320, scaling to the card width. It has no event handlers and no animation.
+- Produces: `Picture({ picture, blank, reveal }: { picture: Picture; blank?: number; reveal?: boolean }): JSX.Element`.
+  - It draws an inline `<svg aria-hidden="true">` with `viewBox` width 296, so 15-unit text renders at 15 px or more on a 375 px phone.
+  - It has no event handlers and no animation.
+  - With `reveal`, which `FeedCard` passes once the question is answered, the blank shows the right label, highlighted.
 
 Layout per shape:
 
@@ -138,19 +147,22 @@ Layout per shape:
 |---|---|
 | split | two boxes side by side with "vs" between |
 | flow | boxes stacked top to bottom with arrows |
-| cycle | boxes on a circle with arrows, going clockwise |
-| timeline | a horizontal line with a centre marker (label 1); label 0 left and label 2 right, each with an arrow pointing away from the centre |
-| join | the part boxes in a row, a "+" between them, an arrow down to the result box |
+| cycle | boxes on a circle with arrows, going clockwise (3–5) |
+| timeline | the centre marker (label 1) on its own row, with label 0 below-left and label 2 below-right, each with an arrow pointing away from the centre |
+| join | 2 parts in a row, or 3–4 parts in a 2×2 grid, with "+" marks, then an arrow down to the full-width result box |
 | layers | full-width boxes stacked, the bottom one first |
 | matrix | a 2×2 grid, with the x-axis label below and the y-axis label rotated on the left |
 
-- **Labels:** text wraps to at most 2 lines per box (word wrap, about 16 characters a line) at 14 px or larger.
+- **Labels:** text wraps to at most 2 lines per box (word wrap) at 15 units. A box never gets narrower than 128 units.
 - **The blank:** a dashed box showing "?".
 - **Screen readers:** a visually hidden `<ul>` lists the labels, with "blank" in place of the hidden one.
 
 - [ ] **Step 1:** Make a scratch fixture pack, outside the repo, with made-up 28-character labels, one explanation card per shape and one topic set up for review.
 - [ ] **Step 2: Browser check** (Playwright, using the cached chromium-headless-shell, at 375×812 and at 1280):
-  - each shape renders with no text outside its box (check the `getBBox` of each `text` inside its `rect`);
+  - each shape, at its maximum label count, renders with no text outside its box (check the `getBBox` of each `text` inside its `rect`);
+  - the rendered label font size is at least 14 px at 375 wide (`getBoundingClientRect().height` of one line);
+  - a 5-step flow plus 3 choices fits on the card without overlapping anything;
+  - after answering, the blank shows the right label;
   - no page errors;
   - the picture question shows the dashed "?" box and its 3 choices.
   - Save screenshots for Ed.
@@ -170,7 +182,7 @@ Layout per shape:
 - Consumes: the Task 1 rules. Validation runs through `readPackFile` from this repo's `src/core/pack.ts`.
 
 - [ ] **Step 1:** List Unit 3's 20 explanation cards, including angle cards. For each, decide the shape or "none", with a one-line reason. "None" is right when the idea has no sequence, contrast, parts, cycle, layers or 2×2.
-- [ ] **Step 2:** Write each label from the card's own words. Check each picture against the card text and against its HOCK page, read from the PDF at `card.page`. A picture may not add a claim that isn't on the card.
+- [ ] **Step 2:** Write each label from the card's own words, and 2–4 plausible `decoys` per picture: wrong in a way a candidate might confuse, never absurd. Check each picture against the card text and against its HOCK page, read from the PDF at `card.page`. A picture may not add a claim that isn't on the card.
 - [ ] **Step 3:** `merge-pictures.mjs` writes `picture` onto the cards by id and rebuilds `cia-part-2.pack.json`. It refuses an unknown id. Run it, then verify: `readPackFile` accepts the combined pack (55 topics, 554 cards), and the count of pictured cards matches the map.
 - [ ] **Step 4:** Write the review list for Ed, `pictures/unit-03-review.md`: card prompt, shape, labels, HOCK page, and the reason for each "none". Commit and push the private repo. Copy the combined pack to `~/Google Drive/My Drive/4. Projects/Study Studio/` and confirm it's byte-identical with `cmp`.
 
