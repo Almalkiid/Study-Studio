@@ -63,6 +63,18 @@ describe("checking a card pack", () => {
         p.topics[0].cards[1].page = 12;
         expect(checkPack(p)).toEqual(["a1: page is not a page number"]);
     });
+    it("accepts a card with a picture, and reports a bad one", () => {
+        const p = valid();
+        p.topics[0].cards[0].picture = { shape: "flow", labels: ["One", "Two", "Three"] };
+        expect(checkPack(p)).toEqual([]);
+        p.topics[0].cards[0].picture = { shape: "timeline", labels: ["One", "Two"] };
+        expect(checkPack(p)).toEqual(["a1: a timeline picture needs 3 labels"]);
+    });
+    it("reports a blank set by the pack", () => {
+        const p = valid();
+        p.topics[0].cards[0].blank = 0;
+        expect(checkPack(p)).toEqual(["a1: blank is set by the app, not the pack"]);
+    });
     it.runIf(packsDir !== "")("passes every pack in PACKS_DIR, and keeps topics unique across them", () => {
         const packs = readPacks();
         expect(packs.length).toBeGreaterThan(1);
@@ -99,6 +111,11 @@ describe("opening a pack file", () => {
         const noChoices = valid();
         delete (noChoices.topics[0].cards[0] as Partial<Card>).choices;
         expect(readPackFile(JSON.stringify(noChoices))).toEqual(notPack);
+    });
+    it("explains a malformed picture instead of failing", () => {
+        const p = valid() as unknown as { topics: { cards: Record<string, unknown>[] }[] };
+        p.topics[0].cards[0].picture = 5;
+        expect(readPackFile(JSON.stringify(p))).toEqual({ problem: "a1: picture labels must be words" });
     });
     it("refuses a card id used in two packs of one file", () => {
         const second = { ...other(), topics: [{ ...topic("Plums", "a"), unit: "Study Unit 2: Fruit" }] };

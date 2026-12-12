@@ -1,3 +1,5 @@
+import { checkPicture, type Picture } from "./picture";
+
 /** What a card does. "explain" teaches one idea; the others ask a question. Every kind ends in a tap and a short answer. */
 export type CardKind = "explain" | "myth" | "pick" | "scenario" | "spot";
 
@@ -14,6 +16,10 @@ export interface Card {
     angle?: boolean;
     /** The source page this card's fact comes from */
     page?: number;
+    /** A diagram of the idea, drawn by the app */
+    picture?: Picture;
+    /** Which picture label a blank question hides. Set by the app only, never by a pack. */
+    blank?: number;
 }
 
 export interface TopicPack {
@@ -59,6 +65,8 @@ export function checkPack(value: unknown): string[] {
             if (c.prompt.length > 200) problems.push(`${c.id}: prompt is over 200 characters`);
             if (c.why.length > 240) problems.push(`${c.id}: why is over 240 characters`);
             if (c.page !== undefined && !(Number.isInteger(c.page) && c.page > 0)) problems.push(`${c.id}: page is not a page number`);
+            if (c.picture !== undefined) problems.push(...checkPicture(c.id, c.picture));
+            if (c.blank !== undefined) problems.push(`${c.id}: blank is set by the app, not the pack`);
         }
     }
     return problems;
