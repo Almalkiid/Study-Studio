@@ -2,7 +2,7 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, statusOf } from "../core/map";
-import { joinPacks, type Card, type CardKind, type Pack, readPackFile } from "../core/pack";
+import { type Card, type CardKind, type Pack, readPackFile } from "../core/pack";
 import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, stageRound, type Study, topicState } from "../core/rounds";
 import { mergeStudy, progressFile, readProgressFile } from "../core/progress-file";
 import { dayOf, examScore } from "../core/score";
@@ -12,9 +12,6 @@ import { load, openQuestionFile, savePack, saveStudy } from "../store";
 import { Bloom, FileButton, Icon, IconButton, saveFile } from "./parts";
 import { Scenery } from "./scenery";
 
-/** Every card pack in packs/, joined into one: each file holds one or more units of the same subject. */
-const packs = Object.values(import.meta.glob("../../packs/*.json", { eager: true, import: "default" })) as Pack[];
-const bundled: Pack = joinPacks(packs);
 const letter = (i: number) => "ABCDEFGH"[i];
 
 export function mount(root: Element) {
@@ -30,9 +27,9 @@ type Screen =
     | { name: "done" };
 
 function App() {
-    const [data, setData] = useState<{ bank: Bank | null; study: Study; pack: Pack; readFailed: boolean } | null>(null);
+    const [data, setData] = useState<{ bank: Bank | null; study: Study; pack: Pack | null; readFailed: boolean } | null>(null);
     const [screen, setScreen] = useState<Screen>({ name: "map" });
-    useEffect(() => { void load().then((d) => setData({ ...d, pack: d.pack ?? bundled })); }, []);
+    useEffect(() => { void load().then((d) => setData(d)); }, []);
     useEffect(() => { if (screen.name !== "map") scrollTo(0, 0); }, [screen]);
     if (data === null) return null;
     const { bank, study, pack, readFailed } = data;
@@ -47,7 +44,7 @@ function App() {
         else setScreen({ name: "exam", node, questions: pickExam(bank, node, study) });
     };
     const playCurrent = () => {
-        if (bank === null) return setScreen({ name: "map" });
+        if (bank === null || pack === null) return setScreen({ name: "map" });
         const nodes = buildMap(bank, pack);
         const status = statusOf(nodes, study, Date.now());
         const node = nodes.find((n) => status.get(n.id)?.current);
@@ -61,7 +58,7 @@ function App() {
     };
     const toMap = () => setScreen({ name: "map" });
 
-    if (screen.name === "feed") return <Feed round={screen.round} book={pack.source ?? "Book"} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={toMap} />;
+    if (screen.name === "feed") return <Feed round={screen.round} book={pack?.source ?? "Book"} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={toMap} />;
     if (screen.name === "check") {
         return <Check round={screen.round} onAnswer={finish}
             onNext={(after) => setScreen(roundsToday(after, Date.now()) === DAILY_GOAL ? { name: "done" } : { name: "map" })} />;
@@ -95,7 +92,7 @@ function streak(study: Study, now: number): number {
 }
 
 function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }: {
-    bank: Bank | null; study: Study; pack: Pack; readFailed: boolean; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onPack: (p: Pack) => void; onStudy: (s: Study) => void;
+    bank: Bank | null; study: Study; pack: Pack | null; readFailed: boolean; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onPack: (p: Pack) => void; onStudy: (s: Study) => void;
 }) {
     const [notice, setNotice] = useState("");
     const [opened, setOpened] = useState<{ text: string; ok: boolean } | null>(null);
@@ -105,7 +102,7 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }
     return (
         <main class="page map-page">
             <div class="stack">
-                <span class="muted">{pack.subject}</span>
+                {pack !== null && <span class="muted">{pack.subject}</span>}
                 <h1>Study Studio</h1>
             </div>
             <section class="hero home-hero">
@@ -130,6 +127,12 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }
                         if (b === null) setNotice("That is not a Test Prep Studio question file.");
                         else onBank(b);
                     })()}>Choose file</FileButton>
+                </section>
+            ) : pack === null ? (
+                <section class="card">
+                    <span class="emblem"><Icon name="book" /></span>
+                    <div class="stack"><h2>Open your study pack</h2>
+                        <span class="muted">The cards are not part of the app. Tap "Open a study pack" below and choose your pack file (.json). Your progress stays as it is.</span></div>
                 </section>
             ) : <SagaMap bank={bank} study={study} pack={pack} onPlay={onPlay} />}
             <section class="card files">

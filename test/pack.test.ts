@@ -1,8 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { checkPack, joinPacks, readPackFile, type Card, type Pack } from "../src/core/pack";
+
+// Card packs are never in the repository: set PACKS_DIR to the private packs folder to run the pack-content tests
+const packsDir = process.env.PACKS_DIR && existsSync(process.env.PACKS_DIR) ? process.env.PACKS_DIR : "";
+const readPacks = (): Pack[] => readdirSync(packsDir).filter((f) => f.endsWith(".json")).sort()
+    .map((f) => JSON.parse(readFileSync(join(packsDir, f), "utf8")) as Pack);
 
 const card = (id: string, more: Partial<Card> = {}): Card =>
     ({ id, kind: "pick", prompt: "Which?", choices: ["A", "B"], answer: 0, why: "Because.", ...more });
@@ -57,8 +63,8 @@ describe("checking a card pack", () => {
         p.topics[0].cards[1].page = 12;
         expect(checkPack(p)).toEqual(["a1: page is not a page number"]);
     });
-    it("passes every pack in packs/, and keeps topics unique across them", () => {
-        const packs = Object.values(import.meta.glob("../packs/*.json", { eager: true, import: "default" })) as Pack[];
+    it.runIf(packsDir !== "")("passes every pack in PACKS_DIR, and keeps topics unique across them", () => {
+        const packs = readPacks();
         expect(packs.length).toBeGreaterThan(1);
         for (const pack of packs) expect(checkPack(pack)).toEqual([]);
         const keys = packs.flatMap((pk) => pk.topics.map((t) => `${t.unit}\n${t.topic}`));
@@ -102,9 +108,9 @@ describe("opening a pack file", () => {
 
 // Question banks are never in the repository: set BANK_FILE to a Test Prep Studio backup to run this
 const bankFile = process.env.BANK_FILE ?? "";
-it.runIf(existsSync(bankFile))("names every topic exactly as the bank does", () => {
+it.runIf(existsSync(bankFile) && packsDir !== "")("names every topic exactly as the bank does", () => {
     const { bank } = JSON.parse(readFileSync(bankFile, "utf8")) as { bank: { questions: { unit: string; topic: string }[] } };
     const known = new Set(bank.questions.map((q) => `${q.unit}\n${q.topic}`));
-    const packs = Object.values(import.meta.glob("../packs/*.json", { eager: true, import: "default" })) as Pack[];
+    const packs = readPacks();
     expect(packs.flatMap((pk) => pk.topics).filter((t) => !known.has(`${t.unit}\n${t.topic}`)).map((t) => t.topic)).toEqual([]);
 });
