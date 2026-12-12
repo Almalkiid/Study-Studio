@@ -144,9 +144,10 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }
                     <FileButton id="pack" accept=".json" class="tile tile-green" onFiles={([file]) => void (async () => {
                         const read = readPackFile(await file.text());
                         if ("problem" in read) return setOpened({ text: read.problem, ok: false });
-                        try { await savePack(read.pack); } catch { return setOpened({ text: "Could not keep the pack on this device.", ok: false }); }
+                        const kept = await savePack(read.pack).then(() => true, () => false);
                         onPack(read.pack);
-                        setOpened({ text: `Opened ${read.pack.subject}: ${read.pack.topics.length} topics.`, ok: true });
+                        const opened = `Opened ${read.pack.subject}: ${read.pack.topics.length} topics.`;
+                        setOpened(kept ? { text: opened, ok: true } : { text: `${opened} This device could not keep it, so open it again next time.`, ok: false });
                     })()}><Tile icon="book" title="Open a study pack" hint="Load the cards you study" /></FileButton>
                     <button class="tile tile-blue" onClick={() => void saveFile(`Study Studio progress ${localDate(now)}.json`, progressFile(study, now))}>
                         <Tile icon="save" title="Back up my progress" hint="Save a copy to Files or Drive" />

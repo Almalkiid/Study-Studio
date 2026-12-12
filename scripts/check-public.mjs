@@ -1,4 +1,4 @@
-// Fails a public build that carries private study material: HOCK wording, card ids, or tracked card packs.
+// Fails a public build that carries private study material: the word HOCK, card ids, or tracked card packs.
 // Usage: node scripts/check-public.mjs <dir>
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -18,12 +18,12 @@ const files = (d) => readdirSync(d).flatMap((name) => {
 const problems = [];
 for (const file of files(dir)) {
     const text = readFileSync(file, "latin1");
-    const hock = /HOCK/i.exec(text);
+    const hock = /\bHOCK\b/i.exec(text);
     if (hock) problems.push(`${file}: contains "${hock[0]}"`);
     const id = /(["'`])u\d+[a-z]-\d+\1/.exec(text);
     if (id) problems.push(`${file}: contains a pack card id ${id[0]}`);
 }
-const tracked = execFileSync("git", ["ls-files", "packs/"], { encoding: "utf8" }).trim();
+const tracked = execFileSync("git", ["ls-files", "packs/", "*.pack.json"], { encoding: "utf8" }).trim();
 if (tracked !== "") problems.push(`the repository tracks card packs: ${tracked.split("\n").join(", ")}`);
 
 if (problems.length > 0) {
