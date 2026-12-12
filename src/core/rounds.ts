@@ -78,7 +78,8 @@ export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: numb
 /**
  * A new topic: a guess first (asking before teaching helps that point stick), then 2 explanations, then 1 more question.
  * Another angle: 1 new explanation, then 1 question. A review tests memory, so it is 2 questions and no explanation;
- * the second becomes a picture question when one can be made. A picture never seen is taught before its question is asked.
+ * the second becomes a picture question when one can be made. A picture never seen is shown first in place of the first
+ * question, so it is taught before it is ever asked.
  */
 function cardsFor(topic: TopicPack, mode: Mode, study: Study, others: TopicPack[], random: Random): Card[] {
     const pick = (angle: boolean, explain: boolean) =>
@@ -90,8 +91,9 @@ function cardsFor(topic: TopicPack, mode: Mode, study: Study, others: TopicPack[
     if (mode === "angle") return [...leastSeen(pick(true, true), study, 1), ...leastSeen(pick(true, false), study, 1)];
     const [q1, q2] = leastSeen(pick(false, false), study, 2);
     const unseen = topic.cards.find((c) => c.kind === "explain" && c.picture !== undefined && !study.shown.includes(SEEN + c.id));
-    if (unseen !== undefined) return [unseen, q1];
-    return [q1, pictureCard(topic, others, study, random) ?? q2];
+    const asked = pictureCard(topic, others, study, random);
+    if (unseen !== undefined) return [unseen, asked ?? q1];
+    return [q1, asked ?? q2];
 }
 
 const SEEN = "picseen:";

@@ -143,6 +143,10 @@ describe("picture questions in a review", () => {
     it("teaches an unseen picture first", () => {
         expect(review(withPictures(FLOW), known(["A1"])).cards.map((c) => c.id)).toEqual(["A1", "A3"]);
     });
+    it("an unseen picture does not hold back the question on a seen one", () => {
+        const round = review(withPictures(FLOW, { shape: "flow", labels: ["One", "Two"], decoys: ["Three", "Four"] }), known(["A1", "picseen:A1"]));
+        expect(round.cards.map((c) => c.id)).toEqual(["A2", "pic:A1"]);
+    });
     it("finishRound records the picture as seen", () => {
         const p = withPictures(FLOW);
         const round = review(p, known(["A1"]));
