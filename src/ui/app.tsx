@@ -10,6 +10,7 @@ import type { Bank, Question } from "../core/types";
 
 import { load, openQuestionFile, savePack, saveStudy } from "../store";
 import { Bloom, FileButton, Icon, IconButton, saveFile } from "./parts";
+import { Picture } from "./picture";
 import { Scenery } from "./scenery";
 
 const letter = (i: number) => "ABCDEFGH"[i];
@@ -40,7 +41,10 @@ function App() {
 
     const play = (node: MapNode) => {
         if (bank === null) return;
-        if (node.kind === "stage") setScreen({ name: "feed", round: stageRound(node.topic!, bank, study, Date.now()) });
+        if (node.kind === "stage") {
+            const others = pack?.topics.filter((t) => t.unit === node.topic!.unit && t !== node.topic) ?? [];
+            setScreen({ name: "feed", round: stageRound(node.topic!, bank, study, Date.now(), Math.random, others) });
+        }
         else setScreen({ name: "exam", node, questions: pickExam(bank, node, study) });
     };
     const playCurrent = () => {
@@ -333,6 +337,7 @@ function FeedCard({ card, book, topic, unit, pick, onPick }: { card: Card; book:
             </div>
             <span class="topic-line">{topic}</span>
             <h1>{card.prompt}</h1>
+            {card.picture !== undefined && <Picture picture={card.picture} blank={card.blank} reveal={done} />}
             <div class="grow" />
             <div class={card.choices.length === 2 ? "pair" : "options"}>
                 {card.choices.map((text, i) => {

@@ -226,3 +226,19 @@
     .tile { --t-soft: color-mix(in srgb, var(--t) 18%, transparent); }
     .tile .chev { color: var(--t-top); }
 }
+
+/* Card pictures: a diagram of the idea, drawn from its shape and words */
+.pic { margin: 2px auto 0; width: 100%; max-width: 400px; }
+.pic svg { display: block; width: 100%; height: auto; overflow: visible; }
+.pic text { fill: var(--text); font-weight: 600; }
+.pic .box rect { fill: var(--card); stroke: color-mix(in srgb, var(--tint) 55%, transparent); stroke-width: 1.5; }
+.pic .box.result rect { fill: var(--tint-soft); stroke: var(--tint); }
+.pic .box.blank rect { fill: none; stroke: var(--tint-ink); stroke-dasharray: 5 4; }
+.pic .box.blank text { fill: var(--tint-ink); font-weight: 800; }
+.pic .box.filled rect { fill: var(--green-soft); stroke: var(--green); stroke-width: 2.5; }
+.pic .box.filled text { fill: var(--green-ink); }
+.pic .arrow line { stroke: var(--muted); stroke-width: 1.8; }
+.pic .arrow polygon { fill: var(--muted); }
+.pic .mark { fill: var(--muted); font-weight: 700; }
+.pic .axis text { fill: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
