@@ -1,4 +1,6 @@
 import type { Card, Pack, TopicPack } from "./pack";
+import { shuffle } from "./pick";
+import { blankable } from "./picture";
 import { dayOf } from "./score";
 import type { Bank, Question } from "./types";
 
@@ -67,16 +69,18 @@ export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: numb
         const topic = usable.find((t) => topicState(study, t.topic, now) === state);
         if (topic === undefined) continue;
         const mode: Mode = state === "due" ? "review" : state === "new" ? "new" : "angle";
-        return { topic, mode, cards: cardsFor(topic, mode, study), question: bank === null ? null : pickCheck(bank, topic, study, random) };
+        const others = pack.topics.filter((t) => t.unit === topic.unit && t !== topic);
+        return { topic, mode, cards: cardsFor(topic, mode, study, others, random), question: bank === null ? null : pickCheck(bank, topic, study, random) };
     }
     return null;
 }
 
 /**
  * A new topic: a guess first (asking before teaching helps that point stick), then 2 explanations, then 1 more question.
- * Another angle: 1 new explanation, then 1 question. A review tests memory, so it is 2 questions and no explanation.
+ * Another angle: 1 new explanation, then 1 question. A review tests memory, so it is 2 questions and no explanation;
+ * the second becomes a picture question when one can be made. A picture never seen is taught before its question is asked.
  */
-function cardsFor(topic: TopicPack, mode: Mode, study: Study): Card[] {
+function cardsFor(topic: TopicPack, mode: Mode, study: Study, others: TopicPack[], random: Random): Card[] {
     const pick = (angle: boolean, explain: boolean) =>
         topic.cards.filter((c) => (c.angle === true) === angle && (c.kind === "explain") === explain);
     if (mode === "new") {
@@ -84,14 +88,49 @@ function cardsFor(topic: TopicPack, mode: Mode, study: Study): Card[] {
         return [guess, ...pick(false, true).slice(0, 2), after];
     }
     if (mode === "angle") return [...leastSeen(pick(true, true), study, 1), ...leastSeen(pick(true, false), study, 1)];
-    return leastSeen(pick(false, false), study, 2);
+    const [q1, q2] = leastSeen(pick(false, false), study, 2);
+    const unseen = topic.cards.find((c) => c.kind === "explain" && c.picture !== undefined && !study.shown.includes(SEEN + c.id));
+    if (unseen !== undefined) return [unseen, q1];
+    return [q1, pictureCard(topic, others, study, random) ?? q2];
+}
+
+const SEEN = "picseen:";
+const ASKED = "pic:";
+
+/**
+ * A "What goes in the blank?" question on a picture already seen, the one asked longest ago first. Its wrong options are
+ * never words visible on the picture: its own decoys first, then the label in the same place on same-shape pictures of the
+ * topic and the other topics given. null when no seen picture has 2 wrong options.
+ */
+export function pictureCard(topic: TopicPack, others: TopicPack[], study: Study, random: Random): Card | null {
+    const seen = topic.cards.filter((c) => c.kind === "explain" && c.picture !== undefined && study.shown.includes(SEEN + c.id));
+    const ordered = seen.map((c, i) => ({ c, i, asked: study.shown.lastIndexOf(ASKED + c.id) }))
+        .sort((a, b) => a.asked - b.asked || a.i - b.i).map((x) => x.c);
+    const pool = [topic, ...others].flatMap((t) => t.cards).filter((c) => c.picture !== undefined);
+    for (const source of ordered) {
+        const picture = source.picture!;
+        const places = blankable(picture);
+        const blank = places[Math.min(places.length - 1, Math.floor(random() * places.length))];
+        const right = picture.labels[blank];
+        const same = pool.filter((c) => c !== source && c.picture!.shape === picture.shape).map((c) => c.picture!.labels[blank]);
+        const wrong = [...new Set([...(picture.decoys ?? []), ...same])]
+            .filter((l) => l !== undefined && l !== right && !picture.labels.includes(l)).slice(0, 2);
+        if (wrong.length < 2) continue;
+        const choices = shuffle([right, ...wrong], random);
+        return {
+            id: ASKED + source.id, kind: "pick", prompt: "What goes in the blank?", choices, answer: choices.indexOf(right),
+            why: source.prompt, picture, blank, ...(source.page === undefined ? {} : { page: source.page }),
+        };
+    }
+    return null;
 }
 
 /** The round for one stage on the map: a new topic is taught, a known one is reviewed, anything else gets another angle. */
-export function stageRound(topic: TopicPack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round {
+export function stageRound(topic: TopicPack, bank: Bank | null, study: Study, now: number, random: Random = Math.random,
+    others: TopicPack[] = []): Round {
     const state = topicState(study, topic.topic, now);
     const mode: Mode = state === "new" ? "new" : state === "known" || state === "due" ? "review" : "angle";
-    return { topic, mode, cards: cardsFor(topic, mode, study), question: bank === null ? null : pickCheck(bank, topic, study, random) };
+    return { topic, mode, cards: cardsFor(topic, mode, study, others, random), question: bank === null ? null : pickCheck(bank, topic, study, random) };
 }
 
 /** Cards never shown come first, then those shown longest ago, keeping the pack's order. */
@@ -115,7 +154,8 @@ export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Ra
 export const finishRound = (study: Study, round: Round, result: CheckResult): Study => ({
     ...study,
     results: [...study.results, result],
-    shown: [...study.shown, ...round.cards.map((c) => c.id)],
+    shown: [...study.shown, ...round.cards.map((c) => c.id), ...round.cards
+        .filter((c) => c.kind === "explain" && c.picture !== undefined && !study.shown.includes(SEEN + c.id)).map((c) => SEEN + c.id)],
 });
 
 export const roundsToday = (study: Study, now: number) => study.results.filter((r) => dayOf(r.at) === dayOf(now)).length;

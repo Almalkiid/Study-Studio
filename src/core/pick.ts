@@ -4,7 +4,7 @@ import type { Attempt, Bank, Question, SetChoice } from "./types";
 type Random = () => number;
 const PER_TOPIC = 2;
 
-function shuffle<T>(items: T[], random: Random): T[] {
+export function shuffle<T>(items: T[], random: Random): T[] {
     const out = [...items];
     for (let i = out.length - 1; i > 0; i--) {
         const j = Math.floor(random() * (i + 1));
