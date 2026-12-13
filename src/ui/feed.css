@@ -41,6 +41,9 @@
 .glyph { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--tint-soft); color: var(--tint-ink); }
 .topic-line { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .feed-card h1 { font-size: 26px; line-height: 1.25; letter-spacing: -0.025em; text-wrap: pretty; margin-top: 2px; }
+/* A card's drawing: on its own white panel so its dark lines read in dark mode too; a little wider than the text */
+.card-pic { display: block; width: calc(100% + 24px); max-width: 400px; margin: 0 -12px; align-self: center; height: auto; max-height: 42dvh; object-fit: contain; background: #fff; border-radius: 18px; }
+.feed-card:has(.card-pic) h1 { font-size: 21px; }
 
 .choice {
     width: 100%; min-height: 58px; padding: 12px 16px; border: 1.5px solid var(--edge); border-radius: 18px; background: var(--card);

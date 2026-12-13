@@ -14,6 +14,8 @@ export interface Card {
     angle?: boolean;
     /** The source page this card's fact comes from */
     page?: number;
+    /** A drawing of the idea, as SVG text, shown under an explanation */
+    image?: string;
 }
 
 export interface TopicPack {
@@ -33,6 +35,27 @@ export interface Pack {
 /** A new round opens with 2 explanations then 2 questions; another angle is 1 of each, twice */
 const NEEDED = 2;
 const MYTH = ["Myth", "Fact"];
+const IMAGE_MAX = 20_000;
+/**
+ * A plain drawing: one <svg> with no script, event handler, embedded page, style sheet, animation or escape,
+ * and links only to its own parts. The real guard is that the app shows it as an <img>, where a drawing can
+ * neither run script nor load anything; this check keeps packs safe if that ever changes.
+ */
+const plainDrawing = (s: string): boolean => {
+    const t = s.trim();
+    return /^<svg[\s>][\s\S]*<\/svg>$/.test(t)
+        && (t.match(/<svg[\s>]/gi) ?? []).length === 1 && (t.match(/<\/svg>/gi) ?? []).length === 1
+        && !/<(script|foreignObject|style|set|animate\w*)[\s>/]|@import|image-set|\\/i.test(t)
+        && !/<[^>]*\son[a-z]+\s*=/i.test(t)
+        && [...t.matchAll(/href\s*=\s*["']([^"']*)|url\(\s*["']?([^)"']*)/gi)].every((m) => (m[1] ?? m[2]).startsWith("#"));
+};
+
+/** The drawing to show on a card, or nothing. Checked again here because a pack stored on the device before
+ *  the pack check knew about drawings never went through it. */
+export function cardImage(card: Card): string | undefined {
+    const image: unknown = card.image;
+    return card.kind === "explain" && typeof image === "string" && image.length <= IMAGE_MAX && plainDrawing(image) ? image : undefined;
+}
 
 /** Everything wrong with a pack, one line each. Empty when it is fine. */
 export function checkPack(value: unknown): string[] {
@@ -59,6 +82,11 @@ export function checkPack(value: unknown): string[] {
             if (c.prompt.length > 200) problems.push(`${c.id}: prompt is over 200 characters`);
             if (c.why.length > 240) problems.push(`${c.id}: why is over 240 characters`);
             if (c.page !== undefined && !(Number.isInteger(c.page) && c.page > 0)) problems.push(`${c.id}: page is not a page number`);
+            if (c.image !== undefined) {
+                if (typeof c.image !== "string" || !plainDrawing(c.image)) problems.push(`${c.id}: picture is not a plain drawing`);
+                else if (c.image.length > IMAGE_MAX) problems.push(`${c.id}: picture is over ${IMAGE_MAX} characters`);
+                else if (c.kind !== "explain") problems.push(`${c.id}: a picture goes on an explanation card`);
+            }
         }
     }
     return problems;
