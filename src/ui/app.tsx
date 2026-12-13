@@ -333,6 +333,7 @@ function FeedCard({ card, book, topic, unit, pick, onPick }: { card: Card; book:
             </div>
             <span class="topic-line">{topic}</span>
             <h1>{card.prompt}</h1>
+            {card.image !== undefined && <img class="card-pic" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(card.image)}`} alt="" />}
             <div class="grow" />
             <div class={card.choices.length === 2 ? "pair" : "options"}>
                 {card.choices.map((text, i) => {

@@ -63,6 +63,32 @@ describe("checking a card pack", () => {
         p.topics[0].cards[1].page = 12;
         expect(checkPack(p)).toEqual(["a1: page is not a page number"]);
     });
+    it("accepts a picture on an explanation, with links only inside the picture", () => {
+        const p = valid();
+        p.topics[0].cards[0].image = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300"><defs><g id="d"/></defs><use href="#d"/><path fill="url(#g)"/></svg>`;
+        expect(checkPack(p)).toEqual([]);
+    });
+    it("reports a picture that is not a plain drawing, too big, or on a question", () => {
+        const p = valid();
+        const cards = p.topics[0].cards;
+        const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+        cards[0].image = svg(`<script>alert(1)</script>`);
+        cards[1].image = svg(`<rect onclick="x()"/>`);
+        cards[4].image = svg(`<image href="https://example.com/a.png"/>`);
+        cards[5].image = svg(`<rect fill="url(https://example.com/a)"/><foreignObject/>`);
+        cards[2].image = svg("");
+        p.topics[1].cards[0].image = "<p>not a drawing</p>";
+        p.topics[1].cards[1].image = svg("x".repeat(20_001));
+        expect(checkPack(p)).toEqual([
+            "a1: picture is not a plain drawing",
+            "a2: picture is not a plain drawing",
+            "a3: a picture goes on an explanation card",
+            "a5: picture is not a plain drawing",
+            "a6: picture is not a plain drawing",
+            "p1: picture is not a plain drawing",
+            "p2: picture is over 20000 characters",
+        ]);
+    });
     it.runIf(packsDir !== "")("passes every pack in PACKS_DIR, and keeps topics unique across them", () => {
         const packs = readPacks();
         expect(packs.length).toBeGreaterThan(1);
