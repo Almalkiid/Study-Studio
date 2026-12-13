@@ -160,3 +160,7 @@ vite.config.ts.timestamp-*
 *.pdf
 *backup*.json
 banks/
+
+# card packs are private: they live in study-studio-content-private and on Drive
+packs/
+*.pack.json
