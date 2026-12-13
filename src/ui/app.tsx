@@ -2,7 +2,7 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, statusOf } from "../core/map";
-import { type Card, type CardKind, type Pack, readPackFile } from "../core/pack";
+import { type Card, type CardKind, type Pack, cardImage, readPackFile } from "../core/pack";
 import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, stageRound, type Study, topicState } from "../core/rounds";
 import { mergeStudy, progressFile, readProgressFile } from "../core/progress-file";
 import { dayOf, examScore } from "../core/score";
@@ -321,6 +321,7 @@ function FeedCard({ card, book, topic, unit, pick, onPick }: { card: Card; book:
     const done = pick !== undefined;
     const right = pick === card.answer;
     const kind = KIND[card.kind];
+    const image = cardImage(card);
     return (
         <article class={`feed-card kind-${card.kind}`}>
             <div class="row">
@@ -333,7 +334,7 @@ function FeedCard({ card, book, topic, unit, pick, onPick }: { card: Card; book:
             </div>
             <span class="topic-line">{topic}</span>
             <h1>{card.prompt}</h1>
-            {card.image !== undefined && <img class="card-pic" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(card.image)}`} alt="" />}
+            {image !== undefined && <img class="card-pic" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(image)}`} alt="" />}
             <div class="grow" />
             <div class={card.choices.length === 2 ? "pair" : "options"}>
                 {card.choices.map((text, i) => {
