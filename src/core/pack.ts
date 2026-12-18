@@ -97,9 +97,10 @@ export function joinPacks(packs: Pack[]): Pack {
     return { subject: packs[0].subject, source: packs.find((p) => p.source)?.source, topics: packs.flatMap((p) => p.topics) };
 }
 
+const kinds: CardKind[] = ["explain", "myth", "pick", "scenario", "spot"];
 const isCard = (c: unknown): c is Card => {
     const card = c as Card;
-    return card !== null && typeof card === "object" && typeof card.id === "string" && typeof card.kind === "string"
+    return card !== null && typeof card === "object" && typeof card.id === "string" && kinds.includes(card.kind) && (card.angle === undefined || typeof card.angle === "boolean")
         && typeof card.prompt === "string" && typeof card.why === "string" && typeof card.answer === "number"
         && Array.isArray(card.choices) && card.choices.every((x) => typeof x === "string");
 };

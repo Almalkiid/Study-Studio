@@ -62,7 +62,7 @@ describe("choosing the next round", () => {
         expect(topicState(study, "Apples", NOON + 3 * DAY)).toBe("due");
         const round = nextRound(pack, bank, study, NOON + 3 * DAY, first())!;
         expect([round.topic.topic, round.mode]).toEqual(["Apples", "review"]);
-        expect(round.cards.map((c) => c.id)).toEqual(["A3", "A4"]);
+        expect(round.cards.map((c) => c.id)).toEqual(["A7", "A8"]);
     });
     it("offers a weak topic again once the others are done", () => {
         let study = play(play(emptyStudy(), false, true, NOON), false, true, NOON + 1);

@@ -1,36 +1,54 @@
 # Study Studio
 
-**Explore. Understand. Master.**
+Study Studio is a mobile-friendly study app. Choose a subject, work through short lessons and return to topics that need practice. The app runs in the browser without an account or an AI key.
 
-Study Studio transforms learning sources into adaptive, source-grounded micro-lessons, interactive exercises and knowledge maps. It complements [Flashcard Studio](https://github.com/Almalkiid/flashcard-studio) (retention) and [Test Prep Studio](https://github.com/Almalkiid/test-prep-studio) (assessment).
+## Choose a subject
 
-**Status:** feed pilot (v0.4) on CIA Part 2 Unit 14, for a 3-day trial. The earlier v0.3 prototype (concept map, PDF import and AI lessons) stays on `main` until this pilot is merged.
+| Subject | What you can study | How to start |
+| --- | --- | --- |
+| Statistics | Mean, median, outliers, range, proportions, probability, independent draws and sampling bias | Open the first round or move one point in the bus wait experiment. |
+| Physics | Distance, displacement, speed, velocity, acceleration, net force, mass and action–reaction pairs | Open the first round or change the force and mass of a cart. |
+| CIA Part 2 | Topics from your own question bank and study pack | Open your [Test Prep Studio](https://github.com/Almalkiid/test-prep-studio) question backup, then a matching study pack in **My files**. Both files use JSON. |
 
-## How it works
-One round takes about 2 minutes:
+Each built-in starter course has two units, six topics, 48 original lesson and practice cards, and 30 separate check questions. The labs give immediate feedback and can be repeated freely. Only completed rounds and challenges contribute to progress. Private study packs, books and commercial question banks stay outside the public build.
 
-1. **Learn:** a new topic opens with a guess (a quick question before you are taught, which helps that point stick), then 2 short explanation cards, then 1 more card that asks you something (myth or fact, pick one, spot the gap, what would you do). Each answer shows a 2-line why.
-2. **Check:** 1 exam question from your own question bank, answered as Sure or Unsure.
-3. **Adapt:** right and sure moves to a new topic. It comes back after 3 days as a review: 2 question cards, no explanation. Unsure or wrong gives 1 new explanation and 1 question card on the same topic, then a different exam question. Wrong twice marks the topic weak.
+## Learn and review
 
-A daily goal of 5 rounds ends with "Done for today", so it never becomes endless scrolling.
+1. Start with **Up next** or choose an unlocked stop on the map. A new topic opens with a prediction, two explanations and another practice question. Use **Say more** for a different example. Advance at your own pace.
+2. Answer the check question and choose **Sure** or **Unsure** before checking. A confident correct answer passes the topic. After three days, a short review tests recall.
+3. An incorrect or unsure check brings back the topic with another explanation. After two misses on a new topic, you can try another topic in that unit before returning to it. Missed questions in a completed challenge also prompt review. Earlier passes and stars are preserved.
+4. Work toward five rounds per subject each day. Reviews count. The unit challenge requires four correct answers out of five. The final challenge in each starter course requires eight out of ten. Questions are reused as the pool runs out.
 
-## The map
-The question bank becomes a path to walk, like a level map in a game:
+Imported courses also support larger section challenges and a 100-question weighted practice set. The map reports when a bank lacks enough distinct questions. The practice targets are internal learning goals and do not estimate an official score.
 
-- **Worlds** are the exam's sections, **areas** are its study units, and each **stage** is one topic. A stage is one round, and passing it (exam question right and sure) opens the next one.
-- **Stars:** 1 for passing, 2 for passing on the first try, 3 for passing its review 3 days later. A stage due for review glows.
-- **Boss** at the end of each unit: 5 mixed questions from the unit, 4 right to pass.
-- **World tower** at the end of each world: 20 mixed questions (10 in a world of one or two units), 80% to pass. It opens once every unit in the world has cards.
-- **Final castle:** a 100-question mock exam weighted like the real one, 75% to pass, with an estimated score.
-- A failed boss or tower lists the topics to replay, and the next try uses different questions. Stops whose cards are not written yet show "Cards coming" and do not block the path.
+## Keep progress safe
 
-The check questions come from a Test Prep Studio question file (.json) that you open once. No question bank or book is stored in this repository. The Unit 14 cards in `packs/` are original wording, with their facts checked against the study text.
+The browser stores progress separately for each subject in IndexedDB. Existing personal files and progress keep their original storage keys. There is one personal import slot. Topic and unit names in a pack must match the bank.
 
-## Run locally
-Requires Node.js 22. Run `npm install`, then `npm test`, then `npm run dev`. `BANK_FILE=<question file> npm test` also checks that every card topic matches the bank.
+- In **My files**, use **Back up my progress** for each subject. Keep the original question bank and study pack separately. Clearing browser data can remove all local copies.
+- Restore inside the matching subject to merge completed rounds and challenges. Older backups without a subject label belong to the personal slot. If an older answer cannot be assigned to a unique unit, it stays in history without awarding a pass.
+- If saving fails, retry or export the in-memory progress before closing the tab. If reading storage failed, saving stays disabled to protect the unread data. Use one tab at a time. There is no automatic cross-device sync.
 
-## Specifications
+## Develop locally
+
+Use Node.js 22 as in the publishing workflow. Run `npm ci` and `npm run dev`. The public checks are reproducible without any private material.
+
+```sh
+npm test
+npm run build -- --base=./
+node scripts/check-public.mjs dist
+npx playwright install chromium
+npm run test:browser
+```
+
+The build runs the TypeScript checker. The browser test starts a local preview of the built app and checks both labs, confidence, imports, progress isolation, review recovery and failed saves. Set `CHROMIUM_BIN` to use an existing Chromium executable. Set `SCREENSHOTS` to a temporary directory to save screenshots.
+
+For optional private checks set `PACKS_DIR` to a directory of individual unit pack JSON files. Also set `BANK_FILE` to the corresponding Test Prep Studio backup to check topic names against the bank. Keep both outside the repository.
+
+## Design and roadmap
+
+These documents describe the broader product plans. The sections above describe what runs today.
+
 - [Product vision](docs/vision.md)
 - [Architecture](docs/architecture.md)
 - [Adaptive learning engine](docs/adaptive-engine.md)
