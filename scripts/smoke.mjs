@@ -1,4 +1,5 @@
 // Run after npm run build. Tests the bundled app without opening any personal files.
+import { learningBrowser } from "./learning-browser.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -115,7 +116,7 @@ async function exercise(width, colorScheme) {
         questionId: "physics/1/1/check/0", at: Date.now() - 4 * 86400000, right: true, sure: true };
     const due = { ...backup, subject: "physics", study: { results: [past], shown: [] } };
     await page.locator("#restore").setInputFiles(file(due));
-    await page.getByText(/Three-day review due/, { exact: true }).first().waitFor();
+    await page.getByText(/FSRS review due|Independent check due/).first().waitFor();
     await click("Start review");
     await page.locator(".choice").first().click();
     await click("Next card");
@@ -147,7 +148,7 @@ async function exercise(width, colorScheme) {
     await page.reload();
     await page.locator(".physics").click();
     await button("Start review").waitFor();
-    assert.match(await page.locator(".next-up").innerText(), /Recheck after a miss/);
+    assert.match(await page.locator(".next-up").innerText(), /Recheck after (a miss|an unsure answer)/);
     assert.equal(await page.locator(".stars i.on").count(), 2);
     await capture("review");
     await page.close();
@@ -155,6 +156,7 @@ async function exercise(width, colorScheme) {
 }
 
 try {
+    await learningBrowser(browser, url, errors);
     await exercise(390, "light");
     await exercise(320, "dark");
     await exercise(1280, "light");

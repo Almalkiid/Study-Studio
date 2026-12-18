@@ -130,3 +130,16 @@ describe("progress file", () => {
         expect(mergeStudy(restored, study)).toEqual(study);
     });
 });
+
+it("preserves identical answers on separate devices and deduplicates their repeats", () => {
+    const device = (id: string) => ({
+        ...a, results: [{ ...a.results[0], eventId: id }], exams: [{ ...a.exams![0], eventId: id }],
+    });
+    const x = device("a".repeat(32));
+    const y = device("b".repeat(32));
+    const both = mergeStudy(x, y);
+    expect(both.results).toHaveLength(2);
+    expect(both.exams).toHaveLength(2);
+    expect(mergeStudy(both, x)).toEqual(both);
+    expect(readProgressFile(progressFile(device(""), NOON))).toBeNull();
+});

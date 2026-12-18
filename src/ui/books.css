@@ -1,0 +1,11 @@
+.book-builder { overflow-wrap: anywhere; }
+.book-builder .link { white-space: normal; flex-shrink: 1; }
+.book-builder .text { min-width: 0; }
+.book-builder .foot { z-index: 1; margin-top: 0; }
+.book-builder .foot .muted { text-align: center; }
+.book-lesson { gap: 10px; }
+.book-lesson .tick { gap: 12px; }
+.book-lesson .tick input { flex-shrink: 0; }
+.book-lesson summary { color: var(--accent-ink); font-weight: 600; cursor: pointer; padding: 12px 0; }
+.book-lesson details .stack { padding: 12px 0; border-top: 1px solid var(--edge); }
+.book-lesson details b { color: var(--green-ink); }

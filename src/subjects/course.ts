@@ -2,7 +2,10 @@ import type { Card, Pack } from "../core/pack";
 import type { Bank, Question } from "../core/types";
 
 export type BuiltIn = "statistics" | "physics";
-export type Subject = BuiltIn | "personal";
+export type BookId = `book-${string}`;
+export type Subject = BuiltIn | "personal" | BookId;
+export const isBook = (id: string): id is BookId => /^book-[0-9a-f]{64}$/.test(id);
+export const isBuiltIn = (id: Subject): id is BuiltIn => id === "statistics" || id === "physics";
 
 type Idea = [prompt: string, why: string];
 type Exercise = [prompt: string, correct: string, firstAlternative: string, secondAlternative: string, why: string];

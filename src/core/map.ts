@@ -1,6 +1,7 @@
 import type { Pack, TopicPack } from "./pack";
 import { quotas } from "./pick";
-import { type ExamResult, type Study, type TopicState, attemptsFor, priority, REVIEW_AFTER, topicState } from "./rounds";
+import { conceptProgress, matches, type ConceptProgress } from "./learning";
+import type { ExamResult, Study } from "./rounds";
 import type { Bank, Question } from "./types";
 
 export type NodeKind = "stage" | "boss" | "tower" | "castle";
@@ -22,9 +23,12 @@ export interface MapNode {
     /** False while cards are missing: for a stage its own, for a boss its unit's, for a tower its world's, for the castle any. It does not block the path. */
     playable: boolean;
     shortfall?: { available: number; required: number };
+    /** Only current questions are eligible for scheduled reviews. */
+    checkIds?: string[];
 }
 
 export interface NodeStatus {
+    progress?: ConceptProgress;
     passed: boolean;
     /** 0–3 for a stage: passed, passed on the first try, passed its review three days later */
     stars: number;
@@ -37,6 +41,8 @@ export interface NodeStatus {
     current: boolean;
 }
 
+/** A stable game reward, independent of the new memory schedule. */
+const THIRD_STAR_AFTER = 3 * 86_400_000;
 /** Questions and the share right needed to pass */
 const EXAMS = { boss: { size: 5, pass: 0.8 }, tower: { size: 20, pass: 0.8 }, smallTower: { size: 10, pass: 0.8 }, castle: { size: 100, pass: 0.75 } };
 const unitNumber = (unit: string) => Number(/^Study Unit (\d+)/.exec(unit)?.[1] ?? 0);
@@ -56,7 +62,8 @@ export function buildMap(bank: Bank, pack: Pack, includeCastle = true): MapNode[
             const topics = [...new Set(inWorld.filter((q) => q.unit === unit).map((q) => q.topic))];
             for (const name of topics) {
                 const topic = cards.get(`${unit}\n${name}`) ?? null;
-                add({ id: `stage:${unit}\n${name}`, kind: "stage", unit, topic, topicName: name, playable: topic !== null });
+                const checkIds = inWorld.filter((q) => q.unit === unit && q.topic === name).map((q) => q.id);
+                add({ id: `stage:${unit}\n${name}`, kind: "stage", unit, topic, topicName: name, playable: topic !== null, checkIds });
             }
             add({ id: `boss:${unit}`, kind: "boss", unit, topic: null, topicName: null, playable: topics.every((t) => cards.has(`${unit}\n${t}`)) });
         }
@@ -102,26 +109,29 @@ export function statusOf(nodes: MapNode[], study: Study, now: number): Map<strin
     for (const n of nodes) {
         let passed = false;
         let stars = 0;
-        let state: TopicState = "new";
-        if (n.kind === "stage" && n.topic) {
-            const own = attemptsFor(study, n.topic);
+        const topic = n.topic;
+        const progress = topic ? conceptProgress(study, topic, now, n.checkIds) : undefined;
+        const state = progress?.state ?? "new";
+        if (n.kind === "stage" && topic) {
+            const own = study.results.filter((r) => matches(topic, r));
             const first = own.find((r) => r.right && r.sure);
             if (first) {
                 passed = true;
-                const later = own.some((r) => r.right && r.sure && r.at - first.at >= REVIEW_AFTER);
+                const later = own.some((r) => r.right && r.sure && r.at - first.at >= THIRD_STAR_AFTER);
                 stars = 1 + Number(own[0] === first) + Number(later);
             }
-            state = topicState(study, n.topic, now);
         } else if (n.kind !== "stage") {
             passed = exams(study).some((e) => e.id === n.id && examPasses(e));
             if (deferred) open = false;
         }
-        const unlocked = n.playable && (open || passed);
-        const needsReview = passed && (state === "learning" || state === "weak");
-        const status = { passed, stars, due: state === "due", needsReview, weak: state === "weak", unlocked, current: false };
+        // Direct practice via Concepts or Test Prep must leave an accessible review,
+        // even when the original path has not yet reached this stage.
+        const unlocked = n.playable && (open || passed || (progress !== undefined && state !== "new"));
+        const needsReview = state === "learning" || state === "weak";
+        const status = { progress, passed, stars, due: state === "due", needsReview, weak: state === "weak", unlocked, current: false };
         out.set(n.id, status);
         if (unlocked && (n.kind === "stage" || !passed)) {
-            const next = priority(state, passed);
+            const next = progress?.priority ?? 4;
             if (next < rank) {
                 best = status;
                 rank = next;

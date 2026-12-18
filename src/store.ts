@@ -1,10 +1,12 @@
 import { createStore, get, set } from "idb-keyval";
 
 import { withFullNames } from "./core/hock";
-import type { Pack } from "./core/pack";
+import { readPackFile, type Pack } from "./core/pack";
+import { validateStudy } from "./core/progress-file";
 import { emptyStudy, type Study } from "./core/rounds";
 import { isBank, readBackup } from "./core/session";
 import type { Bank } from "./core/types";
+import type { BookId, BuiltIn } from "./subjects/course";
 
 /** A small key-value store; the app's own and the old shared one both fit it. */
 export interface Kv {
@@ -55,7 +57,10 @@ export function makeStorage(ownKv: Kv, legacyKv: Kv) {
         /** The question bank, the study record and the card pack, kept in this browser. */
         async load(): Promise<Loaded> {
             try {
-                return { ...(await loadFrom(ownKv, legacyKv)), readFailed: false };
+                const loaded = await loadFrom(ownKv, legacyKv);
+                if (!validateStudy(loaded.study)) throw new Error("Invalid stored progress");
+                if (loaded.pack && "problem" in readPackFile(JSON.stringify(loaded.pack))) loaded.pack = null;
+                return { ...loaded, readFailed: false };
             } catch {
                 // Private windows and full storage still open the app; nothing is kept
                 writable = false;
@@ -87,8 +92,8 @@ export function makeStorage(ownKv: Kv, legacyKv: Kv) {
 
 export const { load, saveStudy, savePack, openQuestionFile } = makeStorage(own, legacy);
 
-/** Built-in lessons have their own progress. Only the original import slot can see legacy data. */
-export function courseStorage(subject: "statistics" | "physics", kv: Kv = own) {
+/** Each built-in and book course has its own progress. Only the original import slot can see legacy data. */
+export function courseStorage(subject: BuiltIn | BookId, kv: Kv = own) {
     const scoped: Kv = {
         get: <T,>(key: string) => kv.get<T>(`${subject}:${key}`),
         set: (key, value) => kv.set(`${subject}:${key}`, value),

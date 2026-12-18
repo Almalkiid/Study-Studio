@@ -10,12 +10,18 @@ export const progressFile = (study: Study, now: number, subject = PERSONAL): str
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
 const isShown = (x: unknown) => Array.isArray(x) && x.every((id) => typeof id === "string");
 const isTime = (x: unknown) => typeof x === "number" && Number.isFinite(new Date(x).getTime());
-const isResult = (x: unknown) => isObject(x) && typeof x.topic === "string" && typeof x.questionId === "string"
+/** Optional on old devices. An event ID distinguishes identical answers at the same instant. */
+export function newEventId(): string {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+const isEvent = (x: unknown): x is Record<string, unknown> => isObject(x)
+    && (x.eventId === undefined || (typeof x.eventId === "string" && /^[0-9a-f]{32}$/.test(x.eventId)));
+const isResult = (x: unknown) => isEvent(x) && typeof x.topic === "string" && typeof x.questionId === "string"
     && (x.unit === undefined || typeof x.unit === "string") && (x.shown === undefined || isShown(x.shown))
     && isTime(x.at) && typeof x.right === "boolean" && typeof x.sure === "boolean";
 const isAnswer = (x: unknown) => isObject(x) && typeof x.id === "string" && typeof x.topic === "string"
     && (x.unit === undefined || typeof x.unit === "string") && typeof x.right === "boolean";
-const isExam = (x: unknown) => isObject(x) && typeof x.id === "string" && isTime(x.at)
+const isExam = (x: unknown) => isEvent(x) && typeof x.id === "string" && isTime(x.at)
     && Array.isArray(x.answers) && x.answers.every(isAnswer);
 
 /** Original backups predate subject separation and belong to personal study. */
@@ -28,7 +34,11 @@ export function readProgressFile(text: string, subject = PERSONAL): Study | null
     }
     if (typeof file !== "object" || file === null || file.format !== FORMAT || file.schemaVersion !== 1) return null;
     if ((file.subject === undefined ? PERSONAL : file.subject) !== subject) return null;
-    const study = file.study;
+    return validateStudy(file.study);
+}
+
+/** The same checks protect the browser store and both transfer paths. */
+export function validateStudy(study: Partial<Study> | null | undefined): Study | null {
     if (typeof study !== "object" || study === null || !Array.isArray(study.results) || !Array.isArray(study.shown)) return null;
     const exams = study.exams === undefined ? [] : study.exams;
     if (!study.results.every(isResult) || !isShown(study.shown)) return null;
@@ -82,12 +92,12 @@ function mergeLegacy(a: string[], b: string[]): string[] {
 
 /** Merge each new round once, then replay its card IDs in chronological order. */
 export function mergeStudy(a: Study, b: Study): Study {
-    const results = union(a.results, b.results, (r) => JSON.stringify([r.at, r.unit, r.topic, r.questionId, r.right, r.sure, r.shown]));
+    const results = union(a.results, b.results, (r) => JSON.stringify([r.eventId, r.at, r.unit, r.topic, r.questionId, r.right, r.sure, r.shown]));
     const legacy = mergeLegacy(legacyCards(a), legacyCards(b));
     return {
         results,
         shown: legacy.concat(results.flatMap((r) => r.shown ?? [])),
         exams: union(a.exams ?? [], b.exams ?? [], (e) =>
-            JSON.stringify([e.at, e.id, e.answers.map((answer) => [answer.id, answer.unit, answer.topic, answer.right])])),
+            JSON.stringify([e.eventId, e.at, e.id, e.answers.map((answer) => [answer.id, answer.unit, answer.topic, answer.right])])),
     };
 }

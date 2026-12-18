@@ -35,3 +35,19 @@
 .review-list summary { padding: 12px 0; font-weight: 700; cursor: pointer; }
 .review-list button { text-align: left; width: 100%; border: 0; border-top: 1px solid var(--line); padding: 14px 0; color: var(--text); background: none; }
 .more-idea { border-top: 1px solid var(--edge); padding-top: 10px; display: grid; gap: 8px; }
+.course-cover.book-course { --sky: #994527; --deep: #462123; --ink: #ffdbc0; }
+.build-book { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; border-radius: 18px; padding: 13px 14px; background: var(--card); border: 1px solid var(--edge); color: var(--accent-ink); box-shadow: var(--shadow); }
+.build-book .stack { flex: 1; }
+.build-book .glyph { background: var(--accent-soft); }
+.library :is(h2, b), .map-page :is(h1, h2, b), .feed-card :is(h1, p, span), .question h1 { overflow-wrap: anywhere; }
+.library .file:focus-visible + label { outline: 3px solid var(--accent); outline-offset: 3px; }
+.library label.plain { padding: 12px; }
+@media (min-width: 880px) {
+    .library { display: grid; max-width: 960px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; justify-items: stretch; padding-top: 72px; gap: 22px; }
+    .library > :not(.course-cover) { grid-column: 1 / -1; }
+    .library .course-cover { min-height: 298px; padding: 26px; gap: 8px; }
+    .library .cover-art { width: 108px; top: 0; right: 5px; transform: none; }
+    .library .course-type { min-height: 80px; max-width: 55%; }
+    .library .course-cover > :is(b, span):not(.course-type) { max-width: 100%; }
+    .library .course-action { margin-top: auto; }
+}
