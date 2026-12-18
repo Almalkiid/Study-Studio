@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { maxRange, pdfFile, previewBook } from "../books";
 import { bookCourse, MAX_LESSONS, type BookLesson } from "../core/book";
+import { addPractice, type PracticePair } from "../core/book-practice";
 import type { Pack } from "../core/pack";
 import type { Bank } from "../core/types";
 import { FileButton, Icon } from "./parts";
+import { BookPractice } from "./book-practice";
 import "./books.css";
 
 type Preview = Awaited<ReturnType<typeof previewBook>>;
@@ -16,6 +18,7 @@ export function BookBuilder({ onCreate, onClose }: Props) {
     const [range, setRange] = useState([1, 100]);
     const [preview, setPreview] = useState<Preview>();
     const [selected, select] = useState(new Set<string>());
+    const [approved, setApproved] = useState(new Map<string, PracticePair>());
     const [page, setPage] = useState(0);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState("");
@@ -26,7 +29,7 @@ export function BookBuilder({ onCreate, onClose }: Props) {
     useEffect(() => { if (preview) outline.current?.focus(); }, [preview, page]);
     const pdf = pdfFile(file?.name ?? "");
     const unit = pdf ? "page" : "line";
-    const lessons = preview?.draft.lessons ?? [];
+    const lessons = preview?.draft.lessons.map((l) => addPractice(l, approved.get(l.id))) ?? [];
     const chosen = lessons.filter((lesson) => selected.has(lesson.id));
     function change(next: File) {
         setFile(next);
@@ -45,6 +48,7 @@ export function BookBuilder({ onCreate, onClose }: Props) {
             const result = await previewBook(file, range[0], range[1], work.signal, setBusy);
             if (work.signal.aborted) return;
             setPage(0);
+            setApproved(new Map());
             setPreview(result);
             select(new Set(result.draft.lessons.slice(0, MAX_LESSONS).map((l) => l.id)));
         } catch (err) {
@@ -59,7 +63,7 @@ export function BookBuilder({ onCreate, onClose }: Props) {
         setSaving(true);
         setError("");
         try {
-            const { bank, pack } = bookCourse(preview.draft, title, selected);
+            const { bank, pack } = bookCourse({ ...preview.draft, lessons }, title, selected);
             await onCreate(bank, pack);
         } catch (err) {
             setError(err instanceof Error ? err.message : "Could not save the course. Try again.");
@@ -130,7 +134,13 @@ export function BookBuilder({ onCreate, onClose }: Props) {
                 </div>
                 {lessons.length > MAX_LESSONS && <span class="muted">Select up to {MAX_LESSONS} lessons per course.</span>}
                 {lessons.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map((lesson) => (
-                    <LessonPreview key={lesson.id} lesson={lesson} checked={selected.has(lesson.id)}
+                    <LessonPreview key={lesson.id} lesson={lesson} checked={selected.has(lesson.id)} approved={approved.has(lesson.id)}
+                        approve={(pair) => setApproved((before) => {
+                            const next = new Map(before);
+                            if (pair) next.set(lesson.id, pair);
+                            else next.delete(lesson.id);
+                            return next;
+                        })}
                         disabled={saving || (selected.size >= MAX_LESSONS && !selected.has(lesson.id))}
                         toggle={() => {
                             const next = new Set(selected);
@@ -144,7 +154,7 @@ export function BookBuilder({ onCreate, onClose }: Props) {
                     <button class="link" disabled={(page + 1) * PER_PAGE >= lessons.length} onClick={() => setPage(page + 1)}>Next</button>
                 </div>}
                 <div class="foot">
-                    <p class="muted">{chosen.length * 8} cards · {chosen.reduce((n, l) => n + l.checks.length, 0)} checks · Saves excerpts on this device.</p>
+                    <p class="muted">{chosen.reduce((n, l) => n + l.cards.length, 0)} cards · {chosen.reduce((n, l) => n + l.checks.length, 0)} checks · Saves excerpts on this device.</p>
                     <button class="main" disabled={saving || !title.trim() || !selected.size} onClick={() => void create()}>
                         {saving ? "Saving…" : "Create course"}
                     </button>
@@ -155,8 +165,9 @@ export function BookBuilder({ onCreate, onClose }: Props) {
     );
 }
 
-function LessonPreview({ lesson, checked, disabled, toggle }: {
+function LessonPreview({ lesson, checked, disabled, toggle, approved, approve }: {
     lesson: BookLesson; checked: boolean; disabled: boolean; toggle: () => void;
+    approved: boolean; approve: (pair?: PracticePair) => void;
 }) {
     return (
         <section class="card book-lesson">
@@ -180,6 +191,10 @@ function LessonPreview({ lesson, checked, disabled, toggle }: {
                     </div>
                 ))}
             </details>
+            {approved ? <div class="book-approved">
+                <span role="status">AI practice approved · 2 extra cards</span>
+                <button class="link" disabled={disabled} onClick={() => approve()}>Undo</button>
+            </div> : checked && !disabled && <BookPractice lesson={lesson} approve={approve} />}
         </section>
     );
 }

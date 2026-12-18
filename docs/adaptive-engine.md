@@ -12,7 +12,19 @@ The implementation uses [ts-fsrs](https://github.com/open-spaced-repetition/ts-f
 2. For overdue questions, review the earliest scheduled question within a concept. When several concepts have due questions, lower estimated recall ranks first.
 3. Offer another question after 24 hours to gather independent evidence. If a memory item is also due, handle that first. A concept with only one eligible item cannot offer this independent check.
 4. Continue with an available new topic or challenge. Preserve curriculum order to break ties. The learner can start another concept from the evidence panel or Test Prep report. Started concepts stay available for review outside the sequential path.
-5. Built-in lessons have selected prerequisite links for suggestions. Uploaded books and private courses get no invented prerequisites.
+5. Starter courses have selected prerequisite links. Uploaded books and private courses only use links created by the learner. A recommendation can point to an earlier concept without locking the learner out.
+
+## Voluntary learning plan
+
+The game map preserves its sequence. The plan can suggest a lesson ahead of the map. Each step shows its reason. Start any suggested lesson to recompute its live question and schedule.
+
+- **Balanced** prioritizes unresolved checks and scheduled retrieval. It can insert a foundation for a new or repeatedly missed topic. A scheduled question keeps its place. **Catch up** excludes untouched topics unless they need attention or support another topic. **New topics** limits the list to untried lessons.
+- The graph only includes matching lesson and question pairs. It searches the full chain of prerequisites, prioritizing repeated misses and ignoring confident passes awaiting delayed evidence. Edits are replayed in timestamp and event ID order. When concurrent links would create a cycle, one link is shown as a conflict and left out of the graph.
+- For the 60 built-in checks, hand-assigned levels distinguish core reasoning, application and more challenging combinations. Start with application, reduce difficulty after a miss or uncertainty, then favour a stretch after a confident pass. Prefer untried checks before reused ones. A due FSRS question takes precedence. Imported banks have no assumed item difficulty. Three recent uncertain or wrong checks can add a worked example, as can two misses.
+- The latest self-rating, case reflection and each companion studio’s latest topic summary can suggest extra practice. An incorrect case, an unresolved reflection, an incomplete teach-back, uncertain or missed first attempts, and relearning or leech flags can prompt follow-up. A later confident local check resolves older prompts. A model’s hypothesis cannot trigger a grade.
+- The profile shows lifetime first tries, accuracy when the same question returns at least 24 hours after the previous check, confident errors, unsure successes and four consecutive seven-day activity windows. Recurring reflection categories describe what the learner selected on multiple days. No personality, aptitude or exam-readiness score is inferred.
+
+Difficulty levels and the learning plan are rules designed for this curriculum. Their learning benefit has not been measured in a learner study.
 
 ## Interpreting progress
 
@@ -29,4 +41,4 @@ These labels describe observed performance on the available questions. The 24-ho
 
 ## Checks
 
-The learning tests compare dates and recall against the installed scheduler and exercise replay, reverse-order histories, same-time conflicts, misses on challenges, one-item banks, independent checks and repeated practice. Browser tests cover direct practice, filters, the evidence display, backup recovery and cross-device transfer. Real-world retention and transfer outcomes still require learner evaluation.
+The learning tests compare dates and recall against the installed scheduler and exercise replay, reverse-order histories, same-time conflicts, misses on challenges, one-item banks, independent checks and repeated practice. Browser tests cover direct practice, filters, the evidence display, backup recovery and cross-device transfer. Graph tests cover cycle handling, unlinked imports and foundation ranking. Planner tests check level selection, directed practice, returned studio results and FSRS precedence. Browser tests trace a learner through both case branches, source-checked AI feedback, self-rating, backup and reload. Real-world retention and transfer outcomes still require learner evaluation.

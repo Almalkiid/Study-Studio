@@ -1,4 +1,5 @@
 import type { MapNode, NodeStatus } from "./map";
+import type { TopicPack } from "./pack";
 import { isBuiltIn, type Subject } from "../subjects/course";
 
 // Hand-authored prerequisite links between stable lesson IDs. A book's reading order alone
@@ -13,11 +14,13 @@ const prerequisites: Record<string, string[]> = {
     "physics/2/2": ["physics/2/1", "physics/1/3"],
     "physics/2/3": ["physics/2/1"],
 };
-const lessonId = (n: MapNode) => n.topic?.cards[0]?.id.split("/").slice(0, 3).join("/") ?? "";
+export const lessonId = (topic: TopicPack) => topic.cards[0]?.id.split("/").slice(0, 3).join("/") ?? "";
+export const foundationIds = (subject: Subject, topic: TopicPack): readonly string[] =>
+    isBuiltIn(subject) ? prerequisites[lessonId(topic)] ?? [] : [];
 
 export function foundationFor(subject: Subject, node: MapNode, nodes: MapNode[], status: Map<string, NodeStatus>) {
-    if (!isBuiltIn(subject) || !node.topic) return;
-    const candidates = prerequisites[lessonId(node)] ?? [];
-    return candidates.map((id) => nodes.find((n) => n.playable && lessonId(n) === id))
+    if (!node.topic) return;
+    const candidates = foundationIds(subject, node.topic);
+    return candidates.map((id) => nodes.find((n) => n.playable && n.topic && lessonId(n.topic) === id))
         .find((item) => item && status.get(item.id)?.progress?.mastery !== "Demonstrated");
 }

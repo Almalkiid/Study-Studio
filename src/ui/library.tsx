@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { buildMap, statusOf } from "../core/map";
-import { mergeStudy, progressFile } from "../core/progress-file";
+import { type SignalInput, recordSignals } from "../core/signals";
+import { mergeStudy, newEventId, progressFile } from "../core/progress-file";
 import { resolveUnits, type Study } from "../core/rounds";
 import { courseStorage, load, saveStudy, type Loaded } from "../store";
 import { courses } from "../subjects";
@@ -59,18 +60,25 @@ export function useShelf() {
         return () => window.removeEventListener("beforeunload", warn);
     }, [dirty]);
     function update(id: Subject, patch: Partial<Loaded>) {
+        if (patch.study) latest.current.set(id, patch.study);
         setShelf((all) => all && { ...all, [id]: { ...all[id], ...patch } });
     }
     function persist(id: Subject, study: Study) {
         const version = (ticket.current.get(id) ?? 0) + 1;
         ticket.current.set(id, version);
-        latest.current.set(id, study);
         const mark = (state: Write) => {
             if (ticket.current.get(id) === version) setWrites((all) => ({ ...all, [id]: state }));
         };
         update(id, { study });
         mark("saving");
         void storage(id).saveStudy(study).then(() => mark("saved"), () => mark("failed"));
+    }
+    function record(id: Subject, inputs: SignalInput[]) {
+        if (removed.current.has(id) || !shelf?.[id]) return;
+        const local = latest.current.get(id) ?? shelf[id].study;
+        const history = local.signals ?? [];
+        const signals = recordSignals(history, inputs, Date.now(), newEventId);
+        if (signals !== history) persist(id, { ...local, signals });
     }
     // The request may have started before another local answer or import.
     function merge(id: Subject, incoming: Study) {
@@ -79,7 +87,8 @@ export function useShelf() {
         const bank = shelf[id].bank;
         const combined = mergeStudy(bank ? resolveUnits(local, bank) : local, bank ? resolveUnits(incoming, bank) : incoming);
         persist(id, combined);
-        return { added: combined.results.length - local.results.length, exams: (combined.exams?.length ?? 0) - (local.exams?.length ?? 0) };
+        return { added: combined.results.length - local.results.length, signals: (combined.signals?.length ?? 0) - (local.signals?.length ?? 0),
+            exams: (combined.exams?.length ?? 0) - (local.exams?.length ?? 0) };
     }
     async function addCourse(bank: Bank, pack: Pack) {
         const course = readCourse(courseFile(bank, pack));
@@ -106,7 +115,7 @@ export function useShelf() {
             return next;
         });
     }
-    return { shelf, writes, update, persist, merge, addCourse, archive, unavailable };
+    return { shelf, writes, update, persist, record, merge, addCourse, archive, unavailable };
 }
 
 export function SaveNotice({ subject, data, state, retry }: {

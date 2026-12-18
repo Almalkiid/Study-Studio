@@ -8,7 +8,7 @@ Study Studio is a browser-based learning app. Choose a subject, predict an outco
 | --- | --- | --- |
 | Statistics | Mean, median, outliers, range, proportions, probability, independent draws and sampling bias | Move a point in a dot plot and watch two measures of centre. |
 | Physics | Motion, displacement, acceleration, forces, mass and action–reaction pairs | Change the mass of a cart, then reverse its acceleration. |
-| CIA Part 2 | Your own questions and study pack | Select the file import course. Open your Test Prep Studio question backup and matching pack JSON. |
+| CIA Part 2 | Two original audit cases and your own questions and study pack | Choose **Try two audit scenarios** or open a Test Prep Studio question backup and matching pack JSON. |
 | Your books | Reading and recall exercises from a selected passage | Choose **Create from a book**. Select a page or line range, preview the generated lessons and answers, choose the lessons and save. |
 
 Both starter courses have two units, six topics, 48 original explanation and practice cards, 30 independent check questions and three challenges each. The library puts saved book courses and an existing personal import near the top.
@@ -16,6 +16,15 @@ Both starter courses have two units, six topics, 48 original explanation and pra
 **Inside lessons**, expand the experiment on an explanation card. Each of the twelve starter topics has its own experiment. Two additional illustrative models cover sampling and internal controls on matching topics. Other imported lessons can offer a phrase-ordering activity based on their own text. Activities can be reset and never add evidence to your grades.
 
 **Book limits** are 64 MB for a PDF with selectable text or 8 MB for a UTF-8 Markdown or text file. Preview up to 100 pages or 2,000 lines and 600,000 extracted characters at once. Choose up to 100 lessons per course. Import a different range to study a longer book in parts. Scans require text recognition first. Unusual font encodings and page layouts can affect extraction. Check the preview against the original. Generated checks test the source wording and definitions. They do not establish transfer to a new situation.
+
+## Try the coach
+
+1. Open **Statistics → Scenarios → Run the help desk**. Choose **10 min** to explore why splitting the total evenly can give a different result from picking the middle call. Replay with **4 min** for a different follow-up.
+2. Save a reflection. **My plan** will suggest a lesson with a reason. Choose catch-up, new topics or a balanced mix, then one, three or five suggestions. The profile below shows first attempts, returns after a day, confidence and recent activity. The study map still tracks challenges.
+3. Open **Knowledge graph**. Search for a concept, select a connected topic or start with a suggested foundation. Add your own prerequisite links, including on imported lessons. The graph rejects circular dependencies.
+4. Complete a round. After an unsure answer or a miss, **Investigate your answer** offers a case and a second decision based on the first. **Teach it back** lets you type an explanation or use English dictation on compatible browsers. Compare your words with the source, revise and save a self-rating. See the topic links or updated plan directly from the check.
+
+Each starter topic has an original two-decision case. The two illustrative audit cases let you vary the omitted population’s late payment rate or move an approval across the release time. Other imported lessons reuse their practice cards. Neither case decisions nor self-ratings count as graded answers.
 
 ## Learn and review
 
@@ -28,12 +37,21 @@ Both starter courses have two units, six topics, 48 original explanation and pra
 
 ## Optional AI tutor
 
-After grading a check, open **Study tip & AI tutor**. A local study tip is always available. Preview the lesson data before asking for AI feedback.
+All core activities work without AI. When you opt in, preview the material and choose the provider before sending.
+
+| Where | What the model receives | What you review |
+| --- | --- | --- |
+| Study tip & AI tutor | The graded question, answer choices used, confidence, source explanation and topic totals | An explanation and a follow-up question |
+| Investigate with AI | Two case decisions with their keys and explanations, plus the original graded question when applicable | A possible misunderstanding and a question to test it. Choose yes, no or unsure. |
+| Teach it back | The graded lesson excerpt, your draft and at most one previous draft and follow-up | Accuracy, completeness, reasoning, practical application, clarity and a diagram that connects a clue to the answer |
+| Create from a book → Add AI practice | Only the selected excerpts for that lesson | A worked example, teach-back goal and application question. Check the proposed answer and quote, then approve or discard. |
+
+The app checks that quoted passages match the supplied text. A matching quote cannot establish the accuracy of every claim. Model replies cannot change grades, mastery or review dates. Approved book practice becomes part of that course and its course export. Original graded checks stay unchanged.
 
 - **On device** uses a compatible browser's [Prompt API](https://developer.chrome.com/docs/ai/prompt-api). A model download may be needed.
-- **Gemini API** uses a personal key for one request. The browser can see the key. Use a restricted key on a trusted device. Only send material you have permission to share. The displayed question, chosen and correct answers, confidence, source explanation and topic totals go to Google after the send action. Provider terms and charges may apply. See [Google's structured output reference](https://ai.google.dev/gemini-api/docs/structured-output).
+- **Gemini API** uses a personal key for one request. The browser can see the key. Use a restricted key on a trusted device. Only send material you have permission to share. The previewed material goes to Google on the send action. Provider terms and charges may apply. See [Google's structured output reference](https://ai.google.dev/gemini-api/docs/structured-output).
 
-The app requires a matching quote from the answer explanation and displays the model response as text. A matching quote cannot establish the accuracy of every claim. Grades, mastery and review dates remain under the local engine's control. The app does not save the model key or reply.
+Dictation is separate from AI. Your browser may send audio to its speech service. You can always type. Study Studio keeps drafts and feedback in the current check only. A saved teach-back includes your chosen rating, review mode, topic and event details. API keys, audio and free-text answers stay out of progress files.
 
 ## Transfer study material and progress
 
@@ -43,7 +61,8 @@ Open **My files** in a subject. The companion apps communicate through files tha
 | --- | --- |
 | Make flashcards | Preview topics and save Markdown to an Obsidian vault with Flashcard Studio. Existing schedules are left untouched. |
 | Practise in Test Prep Studio | Save a question file from a built-in or book course. In Test Prep Studio use **New subject → Open a question file**. |
-| Review Test Prep mistakes | Open a results backup to see first-attempt accuracy, unsure answers and direct practice links. Results stay in that panel. |
+| Review Test Prep mistakes | Open a results backup to see first attempts, uncertainty and practice links. Choose **Use in learning plan** to keep topic totals. |
+| Review flashcard difficulties | Open an exported Markdown note after reviewing its cards. Preview relearning and leech flags, then choose which file to apply. |
 | Transfer a book course | Save a course file containing selected passages and questions. Use **Open saved course** on the other device. Keep the file private. |
 | Save or restore progress | Back up each subject separately and restore inside the same subject. Keep the original files too. Clearing browser storage can remove local copies. |
 | Sync across devices | Pair the same course with a compatible private WebDAV folder and key. Only encrypted progress is sent for sync. |
@@ -63,7 +82,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The build checks TypeScript. Browser tests use a generated PDF, a simulated tutor response, a loopback WebDAV test server and separate browser contexts. Set `CHROMIUM_BIN` to use an installed Chromium executable. Set `SCREENSHOTS` to a temporary directory for local screenshots.
+The build checks TypeScript. Browser tests use a generated PDF, simulated tutor, diagnosis, teach-back and book responses, a loopback WebDAV test server and separate browser contexts. Set `CHROMIUM_BIN` to use an installed Chromium executable. Set `SCREENSHOTS` to a temporary directory for local screenshots.
 
 Set `PACKS_DIR` to a directory of private unit pack JSON files to run optional compatibility checks. Also set `BANK_FILE` to the corresponding Test Prep Studio backup for the topic matching test. Keep these files outside the public repository.
 

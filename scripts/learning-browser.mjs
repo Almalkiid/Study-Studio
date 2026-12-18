@@ -40,6 +40,16 @@ async function tutorAndExports(page) {
     const q = backup.bank.questions[0];
     backup.progress.attempts.push({ id: q.id, chosen: q.answer, sure: false, right: true, at: Date.now() });
     await page.locator("#prep-results").setInputFiles(file(backup));
+    await click(page, "Use in learning plan");
+    assert(await button(page, "Use in learning plan").isDisabled());
+    const comment = "<!--SR:!fsrs,2025-03-10T00:00:00.000Z,2,2.1,5.5,3,4,1,0,2025-03-08T00:00:00.000Z-->";
+    const reviewed = note.replace(/^(Recall · .*)$/m, "$1 " + comment);
+    await page.locator("#flash-results").setInputFiles({ name: "practice.md", mimeType: "text/markdown", buffer: Buffer.from(reviewed) });
+    await button(page, "Use in learning plan").click();
+    await page.getByText("Saved studio results (2)").waitFor();
+    await page.locator("#prep-results").setInputFiles(file(backup));
+    await page.getByText(/Lowest first-try accuracy/).waitFor();
+    assert(await button(page, "Use in learning plan").isDisabled());
     await page.locator(".exchange-results .plain").click();
     await page.locator(".choice").first().click();
     await click(page, "Next card");
@@ -110,6 +120,7 @@ async function books(first, second) {
     const history = JSON.parse(await readFile(await (await ready).path(), "utf8"));
     assert.match(history.subject, /^book-/);
     history.study.results = [record];
+    history.study.signals = [{ eventId: "a".repeat(32), at: record.at, unit: q.unit, topic: q.topic, kind: "teach", mode: "self", rating: "retry" }];
     await first.locator("#restore").setInputFiles(file(history));
     await first.getByText(/Merged 1 round/).waitFor();
     assert.equal(await second.locator(".ring b").innerText(), "0");
@@ -165,6 +176,7 @@ async function pairDevices(first, second) {
         const download = second.waitForEvent("download");
         await second.locator(".tile-blue").click();
         const copy = JSON.parse(await readFile(await (await download).path(), "utf8"));
+        assert.equal(copy.study.signals[0].rating, "retry");
         const fork = (n) => file({ ...copy, study: { ...copy.study, results: [{ ...copy.study.results[0], eventId: String(n).repeat(32) }] } });
         await second.evaluate(() => {
             const original = File.prototype.text;
