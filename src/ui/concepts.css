@@ -1,0 +1,31 @@
+.concept-panel { display: block; padding: 0 16px; scroll-margin-top: 12px; }
+.concept-panel summary { cursor: pointer; display: grid; padding: 15px 0; gap: 10px; }
+.concept-panel summary::-webkit-details-marker { display: none; }
+.concept-panel .row { flex-wrap: wrap; gap: 5px; }
+.concept-panel .inspect { color: var(--accent-ink); font-weight: 700; }
+.concept-ribbon { display: flex; gap: 3px; border-radius: 6px; height: 9px; overflow: hidden; }
+.concept-panel .level-0 { background: var(--green); }
+.concept-panel .level-1 { background: var(--accent); }
+.concept-panel .level-2 { background: var(--orange); }
+.concept-panel .level-3 { background: var(--edge); }
+.concept-panel .evidence { display: grid; min-width: 0; gap: 12px; padding-bottom: 15px; }
+.concept-panel .filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.concept-panel .filters button { padding: 8px 11px; min-height: 40px; font-size: 13px; border: 1px solid var(--edge); border-radius: 14px; background: var(--card); }
+.concept-panel .filters button[aria-pressed=true] { background: var(--main); color: var(--main-ink); }
+.concept-panel .text { width: 100%; min-width: 0; }
+.concept-row { border-top: 1px solid var(--edge); overflow-wrap: anywhere; }
+.concept-row summary { gap: 4px; position: relative; padding-right: 28px; }
+.concept-row summary::after { content: "+"; position: absolute; right: 4px; top: 32%; color: var(--accent-ink); font-size: 21px; }
+.concept-row[open] summary::after { content: "−"; }
+.concept-state { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.concept-state i { width: 9px; height: 9px; border-radius: 50%; }
+.check-counts { display: flex; gap: 10px; justify-content: space-between; color: var(--muted); font-size: 12px; text-align: center; }
+.check-counts b { display: block; font-size: 18px; color: var(--text); }
+.check-evidence { gap: 9px; }
+.review-times { display: grid; gap: 9px; font-size: 13px; }
+.review-times:empty { display: none; }
+.review-times > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.base-link { color: var(--accent-ink); font-weight: 650; padding: 12px; background: var(--accent-soft); text-align: left; border-radius: 14px; border: none; }
+.map-page > header, .map-page > header .row { flex-wrap: wrap; gap: 8px; }
+.map-page #files { scroll-margin-top: 12px; }
+.feed-card:has(.lesson-lab-toggle) { min-height: min-content; }

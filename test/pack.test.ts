@@ -156,6 +156,9 @@ describe("opening a pack file", () => {
         expect(readPackFile("[]")).toEqual(notPack);
         expect(readPackFile(JSON.stringify({ subject: "X", topics: [{ unit: "u" }] }))).toEqual(notPack);
         expect(readPackFile(JSON.stringify({ subject: "X", topics: [{ unit: "u", topic: "t", cards: [{}] }] }))).toEqual(notPack);
+        const unknownKind = valid();
+        Object.assign(unknownKind.topics[0].cards[2], { kind: "unknown" });
+        expect(readPackFile(JSON.stringify(unknownKind))).toEqual(notPack);
         const noChoices = valid();
         delete (noChoices.topics[0].cards[0] as Partial<Card>).choices;
         expect(readPackFile(JSON.stringify(noChoices))).toEqual(notPack);

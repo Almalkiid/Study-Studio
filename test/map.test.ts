@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildMap, examPasses, finishExam, pickExam, statusOf, type MapNode } from "../src/core/map";
 import type { Card, Pack } from "../src/core/pack";
-import { emptyStudy, finishRound, stageRound, type Study } from "../src/core/rounds";
+import { emptyStudy, finishRound, nextRound, resolveUnits, stageRound, type Study } from "../src/core/rounds";
 import type { Bank, Question } from "../src/core/types";
 
 const DAY = 86_400_000;
@@ -36,7 +36,7 @@ function play(study: Study, id: string, right: boolean, sure: boolean, at: numbe
 /** Takes an exam with every answer right or wrong. */
 function exam(study: Study, id: string, right: boolean, at: number): Study {
     const questions = pickExam(bank, node(id), study, random);
-    return finishExam(study, { id, at, answers: questions.map((x) => ({ id: x.id, topic: x.topic, right })) });
+    return finishExam(study, { id, at, answers: questions.map((x) => ({ id: x.id, topic: x.topic, unit: x.unit, right })) });
 }
 
 describe("building the map from the question bank", () => {
@@ -75,11 +75,12 @@ describe("walking the path", () => {
         study = exam(study, `boss:${U1}`, true, NOON + 2);
         expect([...statusOf(nodes, study, NOON).values()].some((st) => st.current)).toBe(false);
     });
-    it("needs the boss passed: a failed boss stays current", () => {
+    it("keeps a failed boss unlocked but prioritises its missed topics", () => {
         let study = play(emptyStudy(), `stage:${U1}\nT1`, true, true, NOON);
         study = play(study, `stage:${U1}\nT2`, true, true, NOON + 1);
         study = exam(study, `boss:${U1}`, false, NOON + 2);
-        expect(statusOf(nodes, study, NOON).get(`boss:${U1}`)).toMatchObject({ current: true, passed: false });
+        expect(statusOf(nodes, study, NOON).get(`boss:${U1}`)).toMatchObject({ current: false, unlocked: true, passed: false });
+        expect([ ...statusOf(nodes, study, NOON).values() ].filter((s) => s.current && s.needsReview)).toHaveLength(1);
     });
 });
 
@@ -115,10 +116,9 @@ describe("bosses, towers and the castle", () => {
     it("gives a tower 20 questions from its world, or 10 for a world of one or two units", () => {
         expect(pickExam(bank, node("tower:Alpha"), emptyStudy(), random).length).toBe(10);
     });
-    it("weights the castle by the exam's section shares", () => {
+    it("declines a shortened castle", () => {
         const castle = pickExam(bank, node("castle"), emptyStudy(), random);
-        expect(castle.length).toBe(32);
-        expect(castle.filter((x) => x.section === "Beta").length).toBe(8);
+        expect(castle).toEqual([]);
     });
     it("passes a boss at 4 of 5 and the castle at 75%", () => {
         const result = (id: string, right: number, total: number) =>
@@ -133,5 +133,59 @@ describe("replaying a stage", () => {
         const study = play(emptyStudy(), `stage:${U1}\nT1`, true, true, NOON);
         const round = stageRound(node(`stage:${U1}\nT1`).topic!, bank, study, NOON + 1, random);
         expect([round.mode, round.cards.length]).toEqual(["review", 2]);
+    });
+});
+
+describe("one recommendation across the map and feed", () => {
+    const first = `stage:${U1}\nT1`;
+    const second = `stage:${U1}\nT2`;
+    const due = NOON + 3 * DAY;
+    const pass = play(emptyStudy(), first, true, true, NOON);
+    it("surfaces due, failed and unsure reviews while preserving stars and access", () => {
+        expect(statusOf(nodes, pass, due).get(first)).toMatchObject({ current: true, due: true });
+        for (const right of [false, true]) {
+            const failed = play(pass, first, right, false, due);
+            const later = due + 90 * DAY;
+            const status = statusOf(nodes, failed, later);
+            expect(status.get(first)).toMatchObject({ current: true, passed: true, stars: 2, needsReview: true });
+            expect(status.get(second)?.unlocked).toBe(true);
+            expect(nextRound(pack, bank, failed, later)?.topic.topic).toBe("T1");
+            const fixed = play(failed, first, true, true, later);
+            expect(statusOf(nodes, fixed, later).get(first)).toMatchObject({ needsReview: false, stars: 3 });
+            expect(statusOf(nodes, fixed, later).get(second)?.current).toBe(true);
+        }
+    });
+    it("lets learners try the next topic after two misses and still requires the weak topic before the boss", () => {
+        const failed = play(play(emptyStudy(), first, false, true, NOON), first, false, true, NOON + 1);
+        expect(statusOf(nodes, failed, NOON + 2).get(second)?.current).toBe(true);
+        expect(nextRound(pack, bank, failed, NOON + 2)?.topic.topic).toBe("T2");
+        const after = play(failed, second, true, true, NOON + 3);
+        expect(statusOf(nodes, after, NOON + 4).get(first)).toMatchObject({ weak: true, current: true });
+        expect(statusOf(nodes, after, NOON + 4).get(`boss:${U1}`)?.unlocked).toBe(false);
+    });
+    it("brings a miss back even on a passed exam and excludes used checks across modes", () => {
+        const result = finishExam(pass, { at: NOON + 1, id: `boss:${U1}`, answers: [1, 2, 3, 4, 5].map((n) => ({
+            id: `T1-${n}`, topic: "T1", unit: U1, right: n !== 1,
+        })) });
+        expect(statusOf(nodes, result, NOON + 2).get(first)).toMatchObject({ current: true, needsReview: true });
+        const review = stageRound(pack.topics[0], bank, result, NOON + 2, random);
+        expect(review.mode).toBe("angle");
+        expect(review.question?.id).toBe("T1-6");
+        expect(statusOf(nodes, play(result, first, true, true, NOON + 2), NOON + 3).get(first)?.needsReview).toBe(false);
+    });
+    it("distinguishes same-name topics in different units including legacy progress resolved by question id", () => {
+        const other = { ...pack.topics[0], unit: U2 };
+        const another = { ...bank.questions[0], unit: U2, id: "other" };
+        const both = { ...bank, questions: [bank.questions[0], another] };
+        const map = buildMap(both, { ...pack, topics: [pack.topics[0], other] });
+        const legacy = { ...pass, results: pass.results.map((r) => ({ ...r, unit: undefined })) };
+        const missing = { ...legacy, results: legacy.results.map((r) => ({ ...r, questionId: "removed" })) };
+        const unresolved = resolveUnits(missing, both);
+        expect(unresolved.results).toHaveLength(1);
+        expect([...statusOf(map, unresolved, NOON).values()].some((s) => s.passed)).toBe(false);
+        expect(resolveUnits(missing, bank).results[0].unit).toBe(U1);
+        for (const record of [pass, resolveUnits(legacy, both)]) {
+            expect(statusOf(map, record, NOON).get(`stage:${U2}\nT1`)).toMatchObject({ passed: false, current: true });
+        }
     });
 });

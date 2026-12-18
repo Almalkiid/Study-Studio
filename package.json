@@ -7,14 +7,20 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:browser": "node scripts/smoke.mjs",
+    "lint": "oxlint --deny-warnings src test scripts"
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",
-    "preact": "^11.2.0"
+    "pdfjs-dist": "6.5.438",
+    "preact": "^11.2.0",
+    "ts-fsrs": "5.4.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "oxlint": "1.98.0",
+    "playwright": "^1.62.1",
     "typescript": "~5.9",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
