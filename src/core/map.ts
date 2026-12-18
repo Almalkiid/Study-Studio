@@ -1,6 +1,6 @@
 import type { Pack, TopicPack } from "./pack";
 import { quotas } from "./pick";
-import { type ExamResult, type Study, topicState } from "./rounds";
+import { type ExamResult, type Study, type TopicState, attemptsFor, priority, REVIEW_AFTER, topicState } from "./rounds";
 import type { Bank, Question } from "./types";
 
 export type NodeKind = "stage" | "boss" | "tower" | "castle";
@@ -21,6 +21,7 @@ export interface MapNode {
     number: number;
     /** False while cards are missing: for a stage its own, for a boss its unit's, for a tower its world's, for the castle any. It does not block the path. */
     playable: boolean;
+    shortfall?: { available: number; required: number };
 }
 
 export interface NodeStatus {
@@ -29,19 +30,20 @@ export interface NodeStatus {
     stars: number;
     /** A passed stage whose review is due */
     due: boolean;
+    needsReview: boolean;
+    weak: boolean;
     unlocked: boolean;
     /** The next stop to play */
     current: boolean;
 }
 
-const REVIEW_AFTER = 3 * 86_400_000;
 /** Questions and the share right needed to pass */
 const EXAMS = { boss: { size: 5, pass: 0.8 }, tower: { size: 20, pass: 0.8 }, smallTower: { size: 10, pass: 0.8 }, castle: { size: 100, pass: 0.75 } };
 const unitNumber = (unit: string) => Number(/^Study Unit (\d+)/.exec(unit)?.[1] ?? 0);
 type Random = () => number;
 
 /** The whole path, built from the question bank: what can be played comes from the card packs. */
-export function buildMap(bank: Bank, pack: Pack): MapNode[] {
+export function buildMap(bank: Bank, pack: Pack, includeCastle = true): MapNode[] {
     const cards = new Map(pack.topics.map((t) => [`${t.unit}\n${t.topic}`, t]));
     const nodes: MapNode[] = [];
     const worlds = bank.sections.filter((s) => bank.questions.some((q) => q.section === s.name));
@@ -62,8 +64,16 @@ export function buildMap(bank: Bank, pack: Pack): MapNode[] {
         const whole = nodes.filter((n) => n.world === world && n.kind === "boss").every((n) => n.playable);
         add({ id: `tower:${section.name}`, kind: "tower", unit: null, topic: null, topicName: null, playable: whole });
         const allTowers = nodes.filter((n) => n.kind === "tower").every((n) => n.playable);
-        if (world === worlds.length - 1) add({ id: "castle", kind: "castle", unit: null, topic: null, topicName: null, playable: allTowers });
+        if (includeCastle && world === worlds.length - 1) add({ id: "castle", kind: "castle", unit: null, topic: null, topicName: null, playable: allTowers });
     });
+    for (const node of nodes) {
+        if (node.kind === "stage" || !node.playable) continue;
+        const { available, required, ready } = examAvailability(node, bank);
+        if (!ready) {
+            node.shortfall = { available, required };
+            node.playable = false;
+        }
+    }
     return nodes;
 }
 
@@ -86,28 +96,44 @@ export const examPasses = (result: ExamResult) =>
 export function statusOf(nodes: MapNode[], study: Study, now: number): Map<string, NodeStatus> {
     const out = new Map<string, NodeStatus>();
     let open = true;
-    let currentFound = false;
+    let best: NodeStatus | undefined;
+    let rank = Infinity;
+    let deferred = false;
     for (const n of nodes) {
         let passed = false;
         let stars = 0;
-        let due = false;
-        if (n.kind === "stage") {
-            const own = study.results.filter((r) => r.topic === n.topicName);
-            const firstPass = own.find((r) => r.right && r.sure);
-            passed = firstPass !== undefined;
-            if (passed) {
-                stars = 1 + (own[0] === firstPass ? 1 : 0) + (own.some((r) => r.right && r.sure && r.at - firstPass!.at >= REVIEW_AFTER) ? 1 : 0);
-                due = topicState(study, n.topicName!, now) === "due";
+        let state: TopicState = "new";
+        if (n.kind === "stage" && n.topic) {
+            const own = attemptsFor(study, n.topic);
+            const first = own.find((r) => r.right && r.sure);
+            if (first) {
+                passed = true;
+                const later = own.some((r) => r.right && r.sure && r.at - first.at >= REVIEW_AFTER);
+                stars = 1 + Number(own[0] === first) + Number(later);
             }
-        } else {
+            state = topicState(study, n.topic, now);
+        } else if (n.kind !== "stage") {
             passed = exams(study).some((e) => e.id === n.id && examPasses(e));
+            if (deferred) open = false;
         }
-        const unlocked = open && n.playable;
-        const current = unlocked && !passed && !currentFound;
-        if (current) currentFound = true;
-        out.set(n.id, { passed, stars, due, unlocked, current });
-        if (n.playable && !passed) open = false;
+        const unlocked = n.playable && (open || passed);
+        const needsReview = passed && (state === "learning" || state === "weak");
+        const status = { passed, stars, due: state === "due", needsReview, weak: state === "weak", unlocked, current: false };
+        out.set(n.id, status);
+        if (unlocked && (n.kind === "stage" || !passed)) {
+            const next = priority(state, passed);
+            if (next < rank) {
+                best = status;
+                rank = next;
+            }
+        }
+        // After two misses allow another stage in this unit, but require a pass before the boss.
+        if (n.playable && !passed) {
+            if (state === "weak") deferred = true;
+            else open = false;
+        }
     }
+    if (best) best.current = true;
     return out;
 }
 
@@ -133,8 +159,35 @@ function mixed(groups: Question[][], count: number, uses: Map<string, number>, r
     return shuffle(out, random);
 }
 
-/** The questions for a boss (its unit), a tower (its world) or the castle (the whole exam, weighted by section). */
+/** Count and draw from the same pool, including for older imports with repeated IDs or sections. */
+function examPool(node: MapNode, bank: Bank) {
+    const sections = new Map<string, number>();
+    for (const section of bank.sections) {
+        if (Number.isFinite(section.weight) && section.weight > 0) sections.set(section.name, section.weight);
+    }
+    const seen = new Set<string>();
+    const questions = bank.questions.filter((q) => {
+        if (node.kind === "stage") return false;
+        if (node.kind === "castle" ? !sections.has(q.section) : q.section !== node.worldName) return false;
+        if (node.kind === "boss" && q.unit !== node.unit) return false;
+        const id = typeof q.id === "string" ? q.id.trim() : "";
+        if (!id || seen.has(id)) return false;
+        if (!Array.isArray(q.options) || q.options.length < 2 || !Number.isInteger(q.answer) || typeof q.options[q.answer] !== "string") return false;
+        seen.add(id);
+        return true;
+    });
+    return { questions, sections, required: rule(node.id, bank).size };
+}
+
+export function examAvailability(node: MapNode, bank: Bank) {
+    const { questions, required } = examPool(node, bank);
+    return { available: questions.length, required, ready: questions.length >= required };
+}
+
+/** A complete sitting or an empty array if this bank cannot supply enough distinct questions. */
 export function pickExam(bank: Bank, node: MapNode, study: Study, random: Random = Math.random): Question[] {
+    const { questions, sections, required } = examPool(node, bank);
+    if (questions.length < required) return [];
     const uses = new Map<string, number>();
     const use = (id: string) => uses.set(id, (uses.get(id) ?? 0) + 1);
     study.results.forEach((r) => use(r.questionId));
@@ -142,12 +195,12 @@ export function pickExam(bank: Bank, node: MapNode, study: Study, random: Random
     const byTopic = (qs: Question[]) => [...new Set(qs.map((q) => q.topic))].map((t) => qs.filter((q) => q.topic === t));
 
     if (node.kind === "castle") {
-        const sections = bank.sections.map((s) => bank.questions.filter((q) => q.section === s.name));
-        const counts = quotas(bank.sections.map((s) => s.weight), sections.map((s) => s.length), EXAMS.castle.size, random);
-        return shuffle(sections.flatMap((qs, i) => mixed(byTopic(qs), counts[i], uses, random)), random);
+        const groups = [...sections.keys()].map((name) => questions.filter((q) => q.section === name));
+        const counts = quotas([...sections.values()], groups.map((s) => s.length), required, random);
+        const picked = groups.flatMap((qs, i) => mixed(byTopic(qs), counts[i], uses, random));
+        return picked.length === required ? shuffle(picked, random) : [];
     }
-    const pool = node.kind === "boss" ? bank.questions.filter((q) => q.unit === node.unit) : bank.questions.filter((q) => q.section === node.worldName);
-    return mixed(byTopic(pool), rule(node.id, bank).size, uses, random);
+    return mixed(byTopic(questions), required, uses, random);
 }
 
 export const finishExam = (study: Study, result: ExamResult): Study => ({ ...study, exams: [...exams(study), result] });

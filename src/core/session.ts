@@ -38,14 +38,27 @@ export function finishSet(progress: Progress, shown: CurrentSet, bank: Bank, now
     return { ...progress, attempts: [...progress.attempts, ...attempts], current: null, last: set };
 }
 
+/** Validate every field used by the subject library, lesson and assessment screens.
+ * Older banks can omit a section weight. Such sections stay out of weighted mocks. */
+export function isBank(value: unknown): value is Bank {
+    const bank = value as Bank;
+    const text = (s: unknown) => typeof s === "string" && s.trim().length > 0;
+    return text(bank?.name) && Array.isArray(bank.sections)
+        && bank.sections.every((s) => text(s?.name) && (s.weight === undefined || Number.isFinite(s.weight)))
+        && Array.isArray(bank.questions) && bank.questions.every((q) =>
+            text(q?.id) && text(q.text) && text(q.topic) && text(q.unit) && text(q.section)
+            && typeof q.explanation === "string" && Array.isArray(q.options)
+            && q.options.length >= 2 && q.options.length <= 8 && q.options.every(text)
+            && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length);
+}
+
 /** Reads a backup file, or returns null when it is not one. */
 export function readBackup(text: string): Backup | null {
     try {
         const b = JSON.parse(text) as Backup;
         const ok =
             b.app === "test-prep-studio" && b.version === 1 &&
-            Array.isArray(b.bank.sections) && b.bank.questions.length > 0 &&
-            b.bank.questions.every((q) => typeof q.id === "string" && typeof q.text === "string" && q.options[q.answer] !== undefined) &&
+            isBank(b.bank) && b.bank.sections.length > 0 && b.bank.questions.length > 0 &&
             b.progress.attempts.every((a) => typeof a.id === "string" && typeof a.at === "number" && typeof a.right === "boolean") &&
             typeof b.progress.settings.setSize === "number";
         return ok ? b : null;

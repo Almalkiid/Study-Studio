@@ -6,6 +6,9 @@ import type { Bank, Question } from "./types";
 export interface CheckResult {
     topic: string;
     questionId: string;
+    /** Optional on pre-course backups. */
+    unit?: string;
+    shown?: string[];
     right: boolean;
     sure: boolean;
     at: number;
@@ -24,7 +27,7 @@ export interface Study {
 export interface ExamResult {
     id: string;
     at: number;
-    answers: { id: string; topic: string; right: boolean }[];
+    answers: { id: string; topic: string; unit?: string; right: boolean }[];
 }
 
 export type Mode = "new" | "angle" | "review";
@@ -40,36 +43,74 @@ export interface Round {
 export type TopicState = "new" | "learning" | "known" | "due" | "weak";
 
 export const DAILY_GOAL = 5;
-const REVIEW_AFTER = 3 * 86_400_000;
+export const REVIEW_AFTER = 3 * 86_400_000;
 type Random = () => number;
 
 export const emptyStudy = (): Study => ({ results: [], shown: [], exams: [] });
 
-/**
- * Where a topic stands, from its last check answers. Right and sure makes it known, and due for review three days
- * later. Two wrong in a row makes it weak. Anything else is still being learned.
- */
-export function topicState(study: Study, topic: string, now: number): TopicState {
-    const own = study.results.filter((r) => r.topic === topic);
+type Topic = Pick<TopicPack, "topic" | "unit">;
+const matches = (target: Topic | string, event: { topic: string; unit?: string }) =>
+    typeof target === "string" ? target === event.topic :
+        target.topic === event.topic && event.unit === target.unit;
+
+export const attemptsFor = (study: Study, topic: Topic) => study.results.filter((r) => matches(topic, r));
+
+/** Older records have only names. Use their bank question ID to disambiguate repeated names. */
+export function resolveUnits(study: Study, bank: Bank): Study {
+    const units = new Map<string, Set<string>>();
+    const add = (key: string, unit: string) => {
+        if (!units.has(key)) units.set(key, new Set());
+        units.get(key)!.add(unit);
+    };
+    for (const q of bank.questions) {
+        add(JSON.stringify([q.topic, q.id]), q.unit);
+        add(JSON.stringify([q.topic]), q.unit);
+    }
+    const unitOf = (id: string, topic: string) => {
+        const candidates = units.get(JSON.stringify([topic, id])) ?? units.get(JSON.stringify([topic]));
+        // Preserve ambiguous records without awarding the same pass in multiple units.
+        return candidates?.size === 1 ? [...candidates][0] : undefined;
+    };
+    return {
+        ...study,
+        results: study.results.map((r) => r.unit === undefined ? { ...r, unit: unitOf(r.questionId, r.topic) } : r),
+        exams: (study.exams ?? []).map((e) => ({
+            ...e, answers: e.answers.map((a) => a.unit === undefined ? { ...a, unit: unitOf(a.id, a.topic) } : a),
+        })),
+    };
+}
+
+/** A missed assessment is outstanding until the learner passes another stage check.
+ * Correct exam answers alone never award a stage or clear its review. */
+export function topicState(study: Study, topic: Topic | string, now: number): TopicState {
+    const own = study.results.filter((r) => matches(topic, r));
     const last = own.at(-1);
-    if (last === undefined) return "new";
+    const missed = study.exams?.some((e) => (!last || e.at > last.at) && e.answers.some((a) => !a.right && matches(topic, a)));
+    if (missed) return "learning";
+    if (!last) return "new";
     if (last.right && last.sure) return now - last.at >= REVIEW_AFTER ? "due" : "known";
-    if (!last.right && own.length >= 2 && !own[own.length - 2].right) return "weak";
+    if (!last.right && own.at(-2)?.right === false) return "weak";
     return "learning";
 }
 
-const ORDER: TopicState[] = ["due", "learning", "new", "weak"];
+/** Shared ordering for the free feed and the unlocked map. Keep earned stars independent of review work. */
+export function priority(state: TopicState, passed: boolean): number {
+    if (passed && (state === "learning" || state === "weak")) return 0;
+    return { due: 1, learning: 2, new: 3, weak: 4, known: Infinity }[state];
+}
 
-/** The next round, or null when every topic is known and none is due. A topic the bank cannot check is left out. */
 export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round | null {
-    const usable = pack.topics.filter((t) => bank === null || questionsFor(bank, t).length > 0);
-    for (const state of ORDER) {
-        const topic = usable.find((t) => topicState(study, t.topic, now) === state);
-        if (topic === undefined) continue;
-        const mode: Mode = state === "due" ? "review" : state === "new" ? "new" : "angle";
-        return { topic, mode, cards: cardsFor(topic, mode, study), question: bank === null ? null : pickCheck(bank, topic, study, random) };
+    let best: TopicPack | undefined;
+    let rank = Infinity;
+    for (const t of pack.topics) {
+        if (bank && !questionsFor(bank, t).length) continue;
+        const next = priority(topicState(study, t, now), attemptsFor(study, t).some((r) => r.right && r.sure));
+        if (next < rank) {
+            best = t;
+            rank = next;
+        }
     }
-    return null;
+    return best ? stageRound(best, bank, study, now, random) : null;
 }
 
 /**
@@ -84,12 +125,12 @@ function cardsFor(topic: TopicPack, mode: Mode, study: Study): Card[] {
         return [guess, ...pick(false, true).slice(0, 2), after];
     }
     if (mode === "angle") return [...leastSeen(pick(true, true), study, 1), ...leastSeen(pick(true, false), study, 1)];
-    return leastSeen(pick(false, false), study, 2);
+    return leastSeen([...pick(false, false), ...pick(true, false)], study, 2);
 }
 
 /** The round for one stage on the map: a new topic is taught, a known one is reviewed, anything else gets another angle. */
 export function stageRound(topic: TopicPack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round {
-    const state = topicState(study, topic.topic, now);
+    const state = topicState(study, topic, now);
     const mode: Mode = state === "new" ? "new" : state === "known" || state === "due" ? "review" : "angle";
     return { topic, mode, cards: cardsFor(topic, mode, study), question: bank === null ? null : pickCheck(bank, topic, study, random) };
 }
@@ -107,15 +148,21 @@ export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Ra
     const all = questionsFor(bank, topic);
     if (all.length === 0) return null;
     const used = new Map(study.results.map((r) => [r.questionId, r.at]));
+    for (const exam of study.exams ?? []) {
+        for (const a of exam.answers) used.set(a.id, Math.max(used.get(a.id) ?? -Infinity, exam.at));
+    }
     const fresh = all.filter((q) => !used.has(q.id));
     if (fresh.length > 0) return fresh[Math.floor(random() * fresh.length)];
     return all.reduce((a, b) => (used.get(b.id)! < used.get(a.id)! ? b : a));
 }
 
-export const finishRound = (study: Study, round: Round, result: CheckResult): Study => ({
-    ...study,
-    results: [...study.results, result],
-    shown: [...study.shown, ...round.cards.map((c) => c.id)],
-});
+export function finishRound(study: Study, round: Round, result: CheckResult): Study {
+    const shown = round.cards.map((c) => c.id);
+    return {
+        ...study,
+        results: [...study.results, { ...result, unit: round.topic.unit, shown }],
+        shown: [...study.shown, ...shown],
+    };
+}
 
 export const roundsToday = (study: Study, now: number) => study.results.filter((r) => dayOf(r.at) === dayOf(now)).length;

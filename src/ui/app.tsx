@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, statusOf } from "../core/map";
 import { type Card, type CardKind, type Pack, cardImage, readPackFile } from "../core/pack";
-import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, stageRound, type Study, topicState } from "../core/rounds";
-import { mergeStudy, progressFile, readProgressFile } from "../core/progress-file";
-import { dayOf, examScore } from "../core/score";
+import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, resolveUnits, stageRound, type Study, topicState } from "../core/rounds";
+import { mergeStudy, readProgressFile } from "../core/progress-file";
+import { dayOf } from "../core/score";
 import type { Bank, Question } from "../core/types";
 
-import { load, openQuestionFile, savePack, saveStudy } from "../store";
-import { Bloom, FileButton, Icon, IconButton, saveFile } from "./parts";
+import { type Loaded, openQuestionFile, savePack } from "../store";
+import type { Subject } from "../subjects/course";
+import { exportProgress, Library, SaveNotice, useShelf } from "./library";
+import { Lab } from "./labs";
+import { Bloom, FileButton, Icon, IconButton } from "./parts";
 import { Scenery } from "./scenery";
 
 const letter = (i: number) => "ABCDEFGH"[i];
@@ -20,6 +23,7 @@ export function mount(root: Element) {
 
 type Screen =
     | { name: "map" }
+    | { name: "lab" }
     | { name: "feed"; round: Round }
     | { name: "check"; round: Round }
     | { name: "exam"; node: MapNode; questions: Question[] }
@@ -27,25 +31,36 @@ type Screen =
     | { name: "done" };
 
 function App() {
-    const [data, setData] = useState<{ bank: Bank | null; study: Study; pack: Pack | null; readFailed: boolean } | null>(null);
-    const [screen, setScreen] = useState<Screen>({ name: "map" });
-    useEffect(() => { void load().then((d) => setData(d)); }, []);
-    useEffect(() => { if (screen.name !== "map") scrollTo(0, 0); }, [screen]);
-    if (data === null) return null;
-    const { bank, study, pack, readFailed } = data;
-    const keep = (next: Study) => {
-        setData((d) => d && { ...d, study: next });
-        void saveStudy(next);
-    };
+    const { shelf, writes, persist, update } = useShelf();
+    const [subject, select] = useState<Subject | null>(null);
+    useEffect(() => { scrollTo(0, 0); }, [subject]);
+    if (!shelf) return <main class="page"><p role="status">Opening subjects…</p></main>;
+    if (!subject) return <Library shelf={shelf} writes={writes} onSelect={select} />;
+    const data = shelf[subject];
+    return <>
+        <Session key={subject} data={data} subject={subject} onExit={() => select(null)}
+            update={(patch) => update(subject, patch)} keep={(next) => persist(subject, next)} />
+        <SaveNotice subject={subject} data={data} state={writes[subject]} retry={() => persist(subject, data.study)} />
+    </>;
+}
 
+function Session({ data, subject, onExit, update, keep }: {
+    data: Loaded; subject: Subject; onExit: () => void; update: (patch: Partial<Loaded>) => void; keep: (study: Study) => void;
+}) {
+    const [screen, setScreen] = useState<Screen>({ name: "map" });
+    useEffect(() => { scrollTo(0, 0); }, [screen]);
+    const { bank, study, pack, readFailed } = data;
     const play = (node: MapNode) => {
         if (bank === null) return;
         if (node.kind === "stage") setScreen({ name: "feed", round: stageRound(node.topic!, bank, study, Date.now()) });
-        else setScreen({ name: "exam", node, questions: pickExam(bank, node, study) });
+        else {
+            const questions = pickExam(bank, node, study);
+            if (questions.length) setScreen({ name: "exam", node, questions });
+        }
     };
     const playCurrent = () => {
         if (bank === null || pack === null) return setScreen({ name: "map" });
-        const nodes = buildMap(bank, pack);
+        const nodes = buildMap(bank, pack, subject === "personal");
         const status = statusOf(nodes, study, Date.now());
         const node = nodes.find((n) => status.get(n.id)?.current);
         if (node === undefined) setScreen({ name: "map" });
@@ -58,6 +73,7 @@ function App() {
     };
     const toMap = () => setScreen({ name: "map" });
 
+    if (screen.name === "lab" && subject !== "personal") return <Lab subject={subject} onClose={toMap} />;
     if (screen.name === "feed") return <Feed round={screen.round} book={pack?.source ?? "Book"} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={toMap} />;
     if (screen.name === "check") {
         return <Check round={screen.round} onAnswer={finish}
@@ -71,15 +87,11 @@ function App() {
     }
     if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} onMap={toMap} onAgain={() => play(screen.node)} />;
     if (screen.name === "done") return <Done study={study} onMore={playCurrent} onHome={toMap} />;
-    return <Home bank={bank} study={study} pack={pack} readFailed={readFailed} onPlay={play} onBank={(b) => setData((d) => d && { ...d, bank: b })}
-        onPack={(p) => setData((d) => d && { ...d, pack: p })} onStudy={keep} />;
+    return <Home bank={bank} study={study} pack={pack} readFailed={readFailed} onPlay={play}
+        subject={subject} onExit={onExit} onLab={() => setScreen({ name: "lab" })}
+        onBank={(b) => update({ bank: b, study: resolveUnits(study, b) })}
+        onPack={(p) => update({ pack: p })} onStudy={keep} />;
 }
-
-/** Local date as YYYY-MM-DD, for file names. */
-const localDate = (at: number) => {
-    const d = new Date(at);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 /** Days in a row with a finished round. Today does not break it until it is over. */
 function streak(study: Study, now: number): number {
@@ -91,31 +103,43 @@ function streak(study: Study, now: number): number {
     return count;
 }
 
-function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }: {
+function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy, subject, onExit, onLab }: {
+    subject: Subject; onExit: () => void; onLab: () => void;
     bank: Bank | null; study: Study; pack: Pack | null; readFailed: boolean; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onPack: (p: Pack) => void; onStudy: (s: Study) => void;
 }) {
     const [notice, setNotice] = useState("");
+    const [temporaryBank, setTemporaryBank] = useState(false);
     const [opened, setOpened] = useState<{ text: string; ok: boolean } | null>(null);
     const [restored, setRestored] = useState<{ text: string; ok: boolean } | null>(null);
     const now = Date.now();
     const today = roundsToday(study, now);
     return (
         <main class="page map-page">
-            <div class="stack">
-                {pack !== null && <span class="muted">{pack.subject}</span>}
-                <h1>Study Studio</h1>
-            </div>
+            <header class="row">
+                <button class="back-subject" onClick={onExit}><Icon name="back" /> Subjects</button>
+                <a class="file-shortcut" href="#files">My files</a>
+            </header>
+            <h1>{pack?.subject ?? bank?.name ?? "CIA Part 2"}</h1>
             <section class="hero home-hero">
                 <div class="row" style={{ alignItems: "center" }}>
                     <GoalRing done={today} />
                     <div class="stack" style={{ flex: 1, gap: "6px" }}>
                         <span class="big">{today >= DAILY_GOAL ? "Goal reached" : today === 0 ? "Ready when you are" : `${DAILY_GOAL - today} to go`}</span>
-                        <span class="muted">Today's goal: 5 stages. Pass each one to open the next.</span>
+                        <span class="muted">Aim for {DAILY_GOAL} rounds today. Reviews count too.</span>
                         <span class="streak"><Glyph d={FLAME} />{streak(study, now)} day streak</span>
                     </div>
                 </div>
             </section>
+            {subject !== "personal" && (
+                <button class="open-lab" onClick={onLab}>
+                    <span class="glyph"><Icon name="spark" /></span>
+                    <span class="stack"><span class="topic-line">Interactive lab</span>
+                        <b>{subject === "statistics" ? "Explore mean and median" : "Experiment with force and mass"}</b>
+                    </span><Icon name="next" />
+                </button>
+            )}
             {readFailed && <p class="note bad">Your saved progress could not be read. Nothing will be saved until you reopen the app.</p>}
+            {temporaryBank && <p class="note bad" role="alert">Your question file is open for this session. This device could not save it. Reopen the file next time.</p>}
             {bank === null ? (
                 <section class="card">
                     <span class="emblem"><Icon name="file" /></span>
@@ -123,7 +147,7 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }
                         <span class="muted">The map and its exams come from your own bank: Test Prep Studio's question file (.json).</span></div>
                     {notice !== "" && <p class="note bad">{notice}</p>}
                     <FileButton id="bank" accept=".json" class="main" onFiles={([file]) => void (async () => {
-                        const b = await openQuestionFile(await file.text());
+                        const b = await openQuestionFile(await file.text(), () => setTemporaryBank(true));
                         if (b === null) setNotice("That is not a Test Prep Studio question file.");
                         else onBank(b);
                     })()}>Choose file</FileButton>
@@ -134,31 +158,38 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, onStudy }
                     <div class="stack"><h2>Open your study pack</h2>
                         <span class="muted">The cards are not part of the app. Tap "Open a study pack" below and choose your pack file (.json). Your progress stays as it is.</span></div>
                 </section>
-            ) : <SagaMap bank={bank} study={study} pack={pack} onPlay={onPlay} />}
-            <section class="card files">
+            ) : <SagaMap subject={subject} bank={bank} study={study} pack={pack} onPlay={onPlay} />}
+            <section class="card files" id="files">
                 <div class="stack"><h2>Your files</h2>
-                    <span class="muted">Your cards and your progress live on this device. Keep a copy somewhere safe.</span></div>
+                    <span class="muted">Backups contain progress for this subject only. Keep a copy somewhere safe.</span></div>
                 {opened !== null && <p class={opened.ok ? "note" : "note bad"}>{opened.text}</p>}
                 {restored !== null && <p class={restored.ok ? "note" : "note bad"}>{restored.text}</p>}
                 <div class="file-tiles">
-                    <FileButton id="pack" accept=".json" class="tile tile-green" onFiles={([file]) => void (async () => {
+                    {subject === "personal" && <FileButton id="pack" accept=".json" class="tile tile-green" onFiles={([file]) => void (async () => {
                         const read = readPackFile(await file.text());
                         if ("problem" in read) return setOpened({ text: read.problem, ok: false });
+                        if (bank) {
+                            const keys = new Set(bank.questions.map((q) => JSON.stringify([q.unit, q.topic])));
+                            if (!read.pack.topics.some((t) => keys.has(JSON.stringify([t.unit, t.topic])))) {
+                                return setOpened({ text: "No topic in this pack matches your question file. Your existing pack is unchanged.", ok: false });
+                            }
+                        }
                         const kept = await savePack(read.pack).then(() => true, () => false);
                         onPack(read.pack);
                         const opened = `Opened ${read.pack.subject}: ${read.pack.topics.length} topics.`;
                         setOpened(kept ? { text: opened, ok: true } : { text: `${opened} This device could not keep it, so open it again next time.`, ok: false });
-                    })()}><Tile icon="book" title="Open a study pack" hint="Load the cards you study" /></FileButton>
-                    <button class="tile tile-blue" onClick={() => void saveFile(`Study Studio progress ${localDate(now)}.json`, progressFile(study, now))}>
+                    })()}><Tile icon="book" title="Open a study pack" hint="Load the cards you study" /></FileButton>}
+                    <button class="tile tile-blue" onClick={() => void exportProgress(subject, study)}>
                         <Tile icon="save" title="Back up my progress" hint="Save a copy to Files or Drive" />
                     </button>
                     <FileButton id="restore" accept=".json" class="tile tile-orange" onFiles={([file]) => void (async () => {
-                        const backup = readProgressFile(await file.text());
-                        if (backup === null) return setRestored({ text: "That is not a Study Studio backup.", ok: false });
-                        const merged = mergeStudy(study, backup);
+                        const backup = readProgressFile(await file.text(), subject);
+                        if (backup === null) return setRestored({ text: "Choose a valid progress backup for this subject.", ok: false });
+                        const merged = mergeStudy(study, bank ? resolveUnits(backup, bank) : backup);
                         onStudy(merged);
                         const added = merged.results.length - study.results.length;
-                        setRestored({ text: `Restored: ${added} ${added === 1 ? "answer" : "answers"} added.`, ok: true });
+                        const exams = (merged.exams?.length ?? 0) - (study.exams?.length ?? 0);
+                        setRestored({ text: `Merged ${added} ${added === 1 ? "round" : "rounds"} and ${exams} ${exams === 1 ? "assessment" : "assessments"} into this session.`, ok: true });
                     })()}><Tile icon="restore" title="Restore from a backup" hint="Bring back a saved copy" /></FileButton>
                 </div>
             </section>
@@ -185,18 +216,46 @@ const WORLD_LAND = ["Forest", "Coast", "Highlands"];
 const shortUnit = (unit: string) => unit.replace(/^Study Unit (\d+): /, "Unit $1 · ");
 
 /** The path: worlds (sections), areas (units) with their stages (topics) and a boss, a tower per world, the castle last. */
-function SagaMap({ bank, study, pack, onPlay }: { bank: Bank; study: Study; pack: Pack; onPlay: (n: MapNode) => void }) {
+function SagaMap({ subject, bank, study, pack, onPlay }: { subject: Subject; bank: Bank; study: Study; pack: Pack; onPlay: (n: MapNode) => void }) {
     const [open, setOpen] = useState<string | null>(null);
     const now = Date.now();
-    const nodes = buildMap(bank, pack);
+    const nodes = buildMap(bank, pack, subject === "personal");
     const status = statusOf(nodes, study, now);
-    useEffect(() => { document.querySelector(".node.current")?.scrollIntoView({ block: "center" }); }, []);
+    const current = nodes.find((n) => status.get(n.id)?.current);
+    const reviews = nodes.filter((n) => {
+        const st = status.get(n.id)!;
+        return st.unlocked && (st.due || st.needsReview || st.weak);
+    });
+    const showOnMap = () => document.querySelector(".node.current")?.scrollIntoView({ block: "center" });
+    const reason = (n: MapNode) => {
+        const st = status.get(n.id)!;
+        if (st.needsReview) return "Recheck after a miss or an unsure answer";
+        if (st.due) return "Three-day review due";
+        if (st.weak) return "Try another explanation";
+        return n.kind === "stage" ? shortUnit(n.unit!) : `${examRule(n, bank).size} questions · Practice challenge`;
+    };
     const worlds = [...new Set(nodes.map((n) => n.world))];
     return (
+        <>
+        {current && (
+            <section class="card next-up">
+                <div class="row"><span class="topic-line">Up next</span><button class="link" onClick={showOnMap}>Find on map</button></div>
+                <h2>{current.topicName ?? EXAM_NAME[current.kind]}</h2>
+                <span class="muted">{reason(current)}</span>
+                <button class="main" onClick={() => onPlay(current)}>{reviews.includes(current) ? "Start review" : current.kind === "stage" ? "Start round" : "Start challenge"}</button>
+            </section>
+        )}
+        {reviews.length > 0 && (
+            <details class="card review-list">
+                <summary>{reviews.length} {reviews.length === 1 ? "topic" : "topics"} to review</summary>
+                {reviews.map((n) => <button class="row" key={n.id} onClick={() => onPlay(n)}>
+                    <span class="stack"><b>{n.topicName}</b><span class="muted">{reason(n)}</span></span><Icon name="next" />
+                </button>)}
+            </details>
+        )}
         <div class="saga" onClick={(e) => { if (!(e.target as Element).closest(".stop")) setOpen(null); }}>
-            {![...status.values()].some((st) => st.current) && (
-                <p class="note centred">You've cleared every stop that has cards. The next units' cards are on the way. Stages that glow are due for review.</p>
-            )}
+            {!current && <p class="note centred">{nodes.some((n) => n.playable)
+                ? "All available stops cleared. You can replay any passed stage." : "This pack has no topics matching your question file."}</p>}
             {worlds.map((w) => {
                 const own = nodes.filter((n) => n.world === w);
                 const passed = own.filter((n) => n.playable && status.get(n.id)!.passed).length;
@@ -221,9 +280,10 @@ function SagaMap({ bank, study, pack, onPlay }: { bank: Bank; study: Study; pack
                                 const shift = SHIFT[i % SHIFT.length];
                                 const side = shift > 0 || (shift === 0 && i % 16 < 8) ? "left" : "right";
                                 const title = n.kind === "boss" ? `Boss · ${shortUnit(n.unit!).split(" · ")[0]}` : n.kind === "tower" ? `World tower · ${n.worldName}`
-                                    : n.kind === "castle" ? "Final castle · Mock exam" : `Stage ${n.number} · ${n.topicName}`;
+                                    : n.kind === "castle" ? "Final castle · Practice set" : `Stage ${n.number} · ${n.topicName}`;
+                                const review = st.due || st.needsReview || st.weak;
                                 const icon = state === "locked" || state === "soon" ? (n.kind === "stage" ? STAR : n.kind === "castle" ? CROWN : TOWER)
-                                    : n.kind === "castle" ? CROWN : n.kind !== "stage" ? TOWER : st.due ? REPEAT : STAR;
+                                    : n.kind === "castle" ? CROWN : n.kind !== "stage" ? TOWER : review ? REPEAT : STAR;
                                 return (
                                     <div key={n.id} class="stop-wrap">
                                         {area && <div class="area"><span>{shortUnit(n.unit!)}</span></div>}
@@ -231,8 +291,8 @@ function SagaMap({ bank, study, pack, onPlay }: { bank: Bank; study: Study; pack
                                         <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>
                                         {i % 3 === 0 && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
                                         <div class={`stop${open === n.id ? " opened" : ""}${i === own.length - 1 ? " top" : ""}`} style={{ transform: `translateX(${shift * 48}px)`, "--shift": `${shift * 48}px` }}>
-                                            {st.current && open !== n.id && <span class="start-bubble">{n.kind === "stage" ? "Start" : "Take it"}</span>}
-                                            <button class={`node ${n.kind} ${state}${st.due ? " due" : ""}`} aria-label={title} aria-expanded={open === n.id}
+                                            {st.current && open !== n.id && <span class="start-bubble">{review ? "Review" : n.kind === "stage" ? "Start" : "Take it"}</span>}
+                                            <button class={`node ${n.kind} ${state}${review ? " due" : ""}`} aria-label={review ? `${title} · ${reason(n)}` : title} aria-expanded={open === n.id}
                                                 onClick={() => setOpen(open === n.id ? null : n.id)}>
                                                 <span class="face"><Glyph d={icon} /></span>
                                             </button>
@@ -243,12 +303,13 @@ function SagaMap({ bank, study, pack, onPlay }: { bank: Bank; study: Study; pack
                                                 <div class={`pop ${state}`} role="dialog" aria-label={title}>
                                                     <b>{title}</b>
                                                     <span class="muted">
-                                                        {state === "soon" ? (n.unit === null ? "Opens once every unit before it has cards." : "Its cards are coming.")
+                                                        {n.shortfall ? `Needs ${n.shortfall.required} distinct questions. This bank has ${n.shortfall.available} available.`
+                                                        : state === "soon" ? (n.unit === null ? "Opens once every unit before it has cards." : "Its cards are coming.")
                                                             : state === "locked" ? "Locked. Pass the stop before it first."
-                                                                : n.kind === "stage" ? (st.due ? "Review due: keep its third star." : st.passed ? `Passed with ${st.stars} of 3 stars. Play it again any time.` : "Guess, learn, then one exam question.")
+                                                                : n.kind === "stage" ? (review ? reason(n) : st.passed ? `Passed with ${st.stars} of 3 stars. Play it again any time.` : "Guess, learn, then one exam question.")
                                                                     : n.kind === "boss" ? "5 mixed questions from this unit. 4 right to pass."
                                                                         : n.kind === "tower" ? "Mixed questions from the whole world. 80% to pass."
-                                                                            : "100 questions weighted like the real exam. 75% to pass."}
+                                                                            : "100 practice questions. The in-app goal is 75%."}
                                                     </span>
                                                     {(state === "current" || state === "passed" || state === "open") && (
                                                         <button class="main" onClick={() => onPlay(n)}>{n.kind === "stage" ? (st.passed ? "Practise again" : "Start") : st.passed ? "Take it again" : "Take it"}</button>
@@ -264,6 +325,7 @@ function SagaMap({ bank, study, pack, onPlay }: { bank: Bank; study: Study; pack
                 );
             })}
         </div>
+        </>
     );
 }
 
@@ -286,8 +348,14 @@ const CROSS = "M6 6l12 12M18 6 6 18";
 function Feed({ round, book, onDone, onClose }: { round: Round; book: string; onDone: () => void; onClose: () => void }) {
     const [picks, setPicks] = useState<number[]>([]);
     const slides = useRef<(HTMLElement | null)[]>([]);
+    const alternatives = round.topic.cards.filter((c) => c.kind === "explain" && c.angle);
+    const more = (card: Card, i: number) => {
+        const others = alternatives.filter((c) => c.id !== card.id);
+        const previous = round.cards.slice(0, i).filter((c) => c.kind === "explain").length;
+        return others[previous] ?? others[0];
+    };
     const shown = round.cards.slice(0, picks.length + 1);
-    const goTo = (i: number) => slides.current[i]?.scrollIntoView({ behavior: "smooth" });
+    const goTo = (i: number) => slides.current[i]?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     return (
         <div class="feed">
             <header class="feed-top">
@@ -301,10 +369,9 @@ function Feed({ round, book, onDone, onClose }: { round: Round; book: string; on
             </header>
             {shown.map((card, i) => (
                 <section class="slide" key={card.id} ref={(el) => { slides.current[i] = el; }}>
-                    <FeedCard card={card} book={book} topic={round.topic.topic} unit={round.topic.unit} pick={picks[i]} onPick={(p) => {
+                    <FeedCard card={card} extra={more(card, i)} book={book} topic={round.topic.topic} unit={round.topic.unit} pick={picks[i]} onPick={(p) => {
                         if (picks[i] !== undefined) return;
                         setPicks([...picks, p]);
-                        if (i + 1 < round.cards.length) setTimeout(() => goTo(i + 1), 1400);
                     }} />
                     {picks[i] !== undefined && (i + 1 < round.cards.length
                         ? <button class="next-card" onClick={() => goTo(i + 1)}>Next card<span class="up"><Icon name="next" /></span></button>
@@ -315,7 +382,7 @@ function Feed({ round, book, onDone, onClose }: { round: Round; book: string; on
     );
 }
 
-function FeedCard({ card, book, topic, unit, pick, onPick }: { card: Card; book: string; topic: string; unit: string; pick: number | undefined; onPick: (i: number) => void }) {
+function FeedCard({ card, extra, book, topic, unit, pick, onPick }: { card: Card; extra?: Card; book: string; topic: string; unit: string; pick: number | undefined; onPick: (i: number) => void }) {
     const [source, setSource] = useState(false);
     const graded = card.kind !== "explain";
     const done = pick !== undefined;
@@ -352,6 +419,9 @@ function FeedCard({ card, book, topic, unit, pick, onPick }: { card: Card; book:
                 <div class={`reveal ${!graded ? "" : right ? "good" : "bad"}`}>
                     {graded && <b class="verdict"><Glyph d={right ? TICK : CROSS} />{right ? "Correct" : "Not quite"}</b>}
                     <p>{card.why}</p>
+                    {!graded && pick === 1 && extra && (
+                        <div class="more-idea"><b>More on this topic{extra.page ? ` · p. ${extra.page}` : ""}</b><p>{extra.prompt}</p><p>{extra.why}</p></div>
+                    )}
                 </div>
             )}
         </article>
@@ -363,14 +433,14 @@ function Check({ round, onAnswer, onNext }: {
     round: Round; onAnswer: (round: Round, right: boolean, sure: boolean) => Study; onNext: (after: Study) => void;
 }) {
     const [chosen, setChosen] = useState<number | null>(null);
-    const [sure, setSure] = useState(true);
+    const [sure, setSure] = useState<boolean | null>(null);
     const [after, setAfter] = useState<Study | null>(null);
     const q = round.question!;
     const right = chosen === q.answer;
-    const state = after === null ? null : topicState(after, round.topic.topic, Date.now());
-    const whatNext = right && sure ? "Stage passed. The next stop on the map is open, and this one comes back for review in 3 days."
-        : state === "weak" ? "Marked weak. Play this stage again: each time brings a new angle and a different question."
-            : "Not passed yet. Play this stage again for another angle and a different question.";
+    const state = after === null ? null : topicState(after, round.topic, Date.now());
+    const whatNext = right && sure ? "Stage passed. Review this topic again in three days."
+        : state === "weak" ? "This topic stays on your review list. Try a different explanation when you are ready."
+            : "Try another explanation and check your understanding again.";
     return (
         <main class="page">
             <div class="stack check-head" style={{ gap: "10px" }}><span class="mode">One question</span><span class="topic-line">{round.topic.topic}</span></div>
@@ -389,11 +459,12 @@ function Check({ round, onAnswer, onNext }: {
             </section>
             {after === null
                 ? <div class="foot">
+                    <span class="muted">How confident are you?</span>
                     <div class="pair">
-                        <button class="plain sure" aria-pressed={sure} onClick={() => setSure(true)}>Sure</button>
-                        <button class="plain unsure" aria-pressed={!sure} onClick={() => setSure(false)}>Unsure</button>
+                        <button class="plain sure" aria-pressed={sure === true} onClick={() => setSure(true)}>Sure</button>
+                        <button class="plain unsure" aria-pressed={sure === false} onClick={() => setSure(false)}>Unsure</button>
                     </div>
-                    <button class="main" disabled={chosen === null} onClick={() => setAfter(onAnswer(round, right, sure))}>Check</button>
+                    <button class="main" disabled={chosen === null || sure === null} onClick={() => sure !== null && setAfter(onAnswer(round, right, sure))}>Check</button>
                 </div>
                 : <>
                     <p class={`note centred ${right ? "good" : "bad"}`}>
@@ -462,14 +533,12 @@ function Exam({ node, questions, onClose, onFinish }: {
     const [chosen, setChosen] = useState<number | null>(null);
     const [checked, setChecked] = useState(false);
     const [answers, setAnswers] = useState<ExamResult["answers"]>([]);
-    const [started] = useState(Date.now());
     const q = questions[index];
     const right = chosen === q.answer;
     const last = index === questions.length - 1;
-    const minutes = Math.floor((Date.now() - started) / 60_000);
     const check = () => {
         setChecked(true);
-        setAnswers([...answers, { id: q.id, topic: q.topic, right }]);
+        setAnswers([...answers, { id: q.id, topic: q.topic, unit: q.unit, right }]);
     };
     const next = () => {
         if (last) return onFinish({ id: node.id, at: Date.now(), answers });
@@ -483,7 +552,7 @@ function Exam({ node, questions, onClose, onFinish }: {
             <header class="exam-top">
                 <IconButton name="close" label="Leave" onClick={onClose} />
                 <span class="mode">{EXAM_NAME[node.kind]} · {index + 1} of {questions.length}</span>
-                <span class="muted">{node.kind === "castle" ? `${minutes} of 120 min` : `${answers.filter((a) => a.right).length} right`}</span>
+                <span class="muted">{`${answers.filter((a) => a.right).length} right`}</span>
             </header>
             <div class="segments exam-bar">{questions.map((x, i) => <i key={x.id} class={i < answers.length ? (answers[i].right ? "done" : "miss") : i === index ? "here" : ""} />)}</div>
             <div class="stack check-head" style={{ gap: "10px" }}><span class="topic-line">{q.topic}</span></div>
@@ -517,9 +586,6 @@ function ExamDone({ bank, node, result, onMap, onAgain }: { bank: Bank; node: Ma
     const passed = examPasses(result);
     const need = Math.ceil(examRule(node, bank).pass * result.answers.length - 1e-9);
     const missed = missedTopics(result);
-    const points = node.kind === "castle"
-        ? examScore(bank, result.answers.map((a) => ({ id: a.id, at: result.at, chosen: 0, sure: true, right: a.right })))
-        : null;
     return (
         <main class="page">
             <section class="hero result done-hero">
@@ -527,7 +593,7 @@ function ExamDone({ bank, node, result, onMap, onAgain }: { bank: Bank; node: Ma
                 <span class="muted">{EXAM_NAME[node.kind]}{node.unit !== null ? ` · ${shortUnit(node.unit)}` : ` · ${node.worldName}`}</span>
                 <span class="huge">{passed ? "Passed" : "Not yet"}</span>
                 <span class="muted">{right} of {result.answers.length} right. {need} needed to pass.</span>
-                {typeof points === "number" && <span class="muted">Estimated exam score {points} of 750 (600 passes).</span>}
+                {node.kind === "castle" && <span class="muted">Practice goal only. This result does not predict an official exam score.</span>}
             </section>
             {missed.length > 0 && (
                 <section class="card list">
@@ -537,7 +603,7 @@ function ExamDone({ bank, node, result, onMap, onAgain }: { bank: Bank; node: Ma
             )}
             <div class="grow" />
             <button class="main" onClick={onMap}>{passed ? "Continue on the map" : "Back to the map"}</button>
-            {!passed && <button class="plain" onClick={onAgain}>Try again with new questions</button>}
+            {!passed && <button class="plain" onClick={onAgain}>Try again</button>}
         </main>
     );
 }
