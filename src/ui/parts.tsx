@@ -86,7 +86,7 @@ export function FileButton(p: {
 
 /** Hands a file to the person: the share sheet where the device offers one, a download link otherwise. */
 export async function saveFile(name: string, text: string): Promise<void> {
-    const file = new File([text], name, { type: "application/json" });
+    const file = new File([text], name, { type: name.endsWith(".md") ? "text/markdown" : "application/json" });
     if (navigator.canShare?.({ files: [file] })) {
         try {
             await navigator.share({ files: [file] });

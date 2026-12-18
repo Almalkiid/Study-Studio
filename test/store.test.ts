@@ -168,6 +168,23 @@ describe("saving progress", () => {
 });
 
 describe("course isolation", () => {
+    it("quarantines corrupt local progress without overwriting it or blocking other subjects", async () => {
+        const broken = { results: null, shown: [] };
+        const db = mem({ "physics:study": broken, "statistics:study": study(5) });
+        const physics = courseStorage("physics", db.kv);
+        expect((await physics.load()).readFailed).toBe(true);
+        await expect(physics.saveStudy(emptyStudy())).rejects.toThrow();
+        expect(db.m.get("physics:study")).toBe(broken);
+        expect((await courseStorage("statistics", db.kv).load()).study).toEqual(study(5));
+    });
+
+    it("safely ignores malformed local cards while keeping readable progress", async () => {
+        const db = mem({ pack: { subject: "Old", topics: [null] }, bank, study: study(1) });
+        const loaded = await makeStorage(db.kv, mem().kv).load();
+        expect(loaded).toMatchObject({ pack: null, study: study(1), readFailed: false });
+        expect(db.writes).toEqual([]);
+    });
+
     it("keeps both built-in subjects separate from imported progress, bank and pack", async () => {
         const db = mem({ study: study(1), bank, pack: { subject: "Personal" } });
         const stats = courseStorage("statistics", db.kv);

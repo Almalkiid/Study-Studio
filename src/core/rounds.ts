@@ -1,9 +1,11 @@
+import { conceptProgress } from "./learning";
 import type { Card, Pack, TopicPack } from "./pack";
 import { dayOf } from "./score";
 import type { Bank, Question } from "./types";
 
 /** The answer to a round's one check question. */
 export interface CheckResult {
+    eventId?: string;
     topic: string;
     questionId: string;
     /** Optional on pre-course backups. */
@@ -25,6 +27,7 @@ export interface Study {
 
 /** One sitting of a boss, tower or castle: each question and whether it was answered right */
 export interface ExamResult {
+    eventId?: string;
     id: string;
     at: number;
     answers: { id: string; topic: string; unit?: string; right: boolean }[];
@@ -43,17 +46,11 @@ export interface Round {
 export type TopicState = "new" | "learning" | "known" | "due" | "weak";
 
 export const DAILY_GOAL = 5;
-export const REVIEW_AFTER = 3 * 86_400_000;
 type Random = () => number;
 
 export const emptyStudy = (): Study => ({ results: [], shown: [], exams: [] });
 
 type Topic = Pick<TopicPack, "topic" | "unit">;
-const matches = (target: Topic | string, event: { topic: string; unit?: string }) =>
-    typeof target === "string" ? target === event.topic :
-        target.topic === event.topic && event.unit === target.unit;
-
-export const attemptsFor = (study: Study, topic: Topic) => study.results.filter((r) => matches(topic, r));
 
 /** Older records have only names. Use their bank question ID to disambiguate repeated names. */
 export function resolveUnits(study: Study, bank: Bank): Study {
@@ -80,31 +77,17 @@ export function resolveUnits(study: Study, bank: Bank): Study {
     };
 }
 
-/** A missed assessment is outstanding until the learner passes another stage check.
- * Correct exam answers alone never award a stage or clear its review. */
 export function topicState(study: Study, topic: Topic | string, now: number): TopicState {
-    const own = study.results.filter((r) => matches(topic, r));
-    const last = own.at(-1);
-    const missed = study.exams?.some((e) => (!last || e.at > last.at) && e.answers.some((a) => !a.right && matches(topic, a)));
-    if (missed) return "learning";
-    if (!last) return "new";
-    if (last.right && last.sure) return now - last.at >= REVIEW_AFTER ? "due" : "known";
-    if (!last.right && own.at(-2)?.right === false) return "weak";
-    return "learning";
-}
-
-/** Shared ordering for the free feed and the unlocked map. Keep earned stars independent of review work. */
-export function priority(state: TopicState, passed: boolean): number {
-    if (passed && (state === "learning" || state === "weak")) return 0;
-    return { due: 1, learning: 2, new: 3, weak: 4, known: Infinity }[state];
+    return conceptProgress(study, topic, now).state;
 }
 
 export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round | null {
     let best: TopicPack | undefined;
     let rank = Infinity;
     for (const t of pack.topics) {
-        if (bank && !questionsFor(bank, t).length) continue;
-        const next = priority(topicState(study, t, now), attemptsFor(study, t).some((r) => r.right && r.sure));
+        const ids = bank ? questionsFor(bank, t).map((q) => q.id) : undefined;
+        if (ids?.length === 0) continue;
+        const next = conceptProgress(study, t, now, ids).priority;
         if (next < rank) {
             best = t;
             rank = next;
@@ -115,24 +98,33 @@ export function nextRound(pack: Pack, bank: Bank | null, study: Study, now: numb
 
 /**
  * A new topic: a guess first (asking before teaching helps that point stick), then 2 explanations, then 1 more question.
- * Another angle: 1 new explanation, then 1 question. A review tests memory, so it is 2 questions and no explanation.
+ * Another angle: alternate explanations and questions. Repeated misses get a second worked example.
+ * A review tests memory, so it is 2 questions and no explanation.
  */
-function cardsFor(topic: TopicPack, mode: Mode, study: Study): Card[] {
+function cardsFor(topic: TopicPack, mode: Mode, study: Study, weak: boolean): Card[] {
     const pick = (angle: boolean, explain: boolean) =>
         topic.cards.filter((c) => (c.angle === true) === angle && (c.kind === "explain") === explain);
     if (mode === "new") {
         const [guess, after] = pick(false, false);
         return [guess, ...pick(false, true).slice(0, 2), after];
     }
-    if (mode === "angle") return [...leastSeen(pick(true, true), study, 1), ...leastSeen(pick(true, false), study, 1)];
+    if (mode === "angle") {
+        const pairs = weak ? 2 : 1;
+        const ideas = leastSeen(pick(true, true), study, pairs);
+        const questions = leastSeen(pick(true, false), study, pairs);
+        return ideas.flatMap((idea, i) => [idea, questions[i]]);
+    }
     return leastSeen([...pick(false, false), ...pick(true, false)], study, 2);
 }
 
 /** The round for one stage on the map: a new topic is taught, a known one is reviewed, anything else gets another angle. */
 export function stageRound(topic: TopicPack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round {
-    const state = topicState(study, topic, now);
+    const questions = bank ? questionsFor(bank, topic) : [];
+    const { state, reviewId, avoidId } = conceptProgress(study, topic, now, questions.map((q) => q.id));
     const mode: Mode = state === "new" ? "new" : state === "known" || state === "due" ? "review" : "angle";
-    return { topic, mode, cards: cardsFor(topic, mode, study), question: bank === null ? null : pickCheck(bank, topic, study, random) };
+    const scheduled = questions.find((q) => q.id === reviewId);
+    const question = scheduled ?? (bank === null ? null : pickCheck(bank, topic, study, random, avoidId));
+    return { topic, mode, cards: cardsFor(topic, mode, study, state === "weak"), question };
 }
 
 /** Cards never shown come first, then those shown longest ago, keeping the pack's order. */
@@ -144,9 +136,11 @@ function leastSeen(cards: Card[], study: Study, count: number): Card[] {
 const questionsFor = (bank: Bank, topic: TopicPack) => bank.questions.filter((q) => q.topic === topic.topic && q.unit === topic.unit);
 
 /** A question on the topic not used before, else the one used longest ago. null when the bank has none. */
-export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Random = Math.random): Question | null {
-    const all = questionsFor(bank, topic);
-    if (all.length === 0) return null;
+export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Random = Math.random, avoidId: string | null = null): Question | null {
+    const questions = questionsFor(bank, topic);
+    if (questions.length === 0) return null;
+    const other = questions.filter((q) => q.id !== avoidId);
+    const all = other.length ? other : questions;
     const used = new Map(study.results.map((r) => [r.questionId, r.at]));
     for (const exam of study.exams ?? []) {
         for (const a of exam.answers) used.set(a.id, Math.max(used.get(a.id) ?? -Infinity, exam.at));
