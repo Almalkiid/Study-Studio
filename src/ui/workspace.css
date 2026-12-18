@@ -1,0 +1,45 @@
+.learning-nav {
+    display: grid;
+    grid-template-columns: 1fr 1.44fr 1fr;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    border-radius: 18px;
+    padding: 4px;
+    gap: 2px;
+}
+.learning-nav button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.15;
+    gap: 6px;
+    padding: 9px 3px;
+    border-radius: 14px;
+    font-size: 13px;
+    font-weight: 650;
+    background: transparent;
+    border: 0;
+}
+.learning-nav .plan svg { color: var(--accent-ink); }
+.learning-nav .graph svg { color: var(--green-ink); }
+.learning-nav .scenarios svg { color: var(--orange-ink); }
+.learning-nav button:hover { background: var(--track); }
+.learning-nav button[aria-current="page"] { background: var(--main); color: var(--main-ink); }
+.learning-nav [aria-current="page"] svg { color: inherit; }
+.workspace { overflow-wrap: anywhere; }
+.workspace > header .muted { text-align: end; }
+.workspace .back-subject { flex: none; }
+.workspace > h1:focus { outline: 0; }
+@media (min-width: 620px) {
+    .learning-nav button { flex-direction: row; min-height: 48px; gap: 9px; font-size: 14px; }
+}
+@media (max-width: 395px) {
+    .learning-nav button { font-size: 12px; }
+    .workspace.page { padding-inline: 14px; }
+}
+
+.audit-preview > summary { cursor: pointer; font-weight: 650; color: var(--accent-ink); }
+.audit-preview[open] > summary { margin-bottom: 12px; }
+.check-actions .plain { padding-inline: 6px; }

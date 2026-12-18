@@ -1,3 +1,4 @@
+import { mergeSignals, parseSignals } from "./signals";
 import type { Study } from "./rounds";
 
 const FORMAT = "study-studio-progress";
@@ -48,7 +49,9 @@ export function validateStudy(study: Partial<Study> | null | undefined): Study |
     const shown = study.shown;
     const offset = shown.length - tail.length;
     if (offset < 0 || tail.some((id, i) => id !== shown[offset + i])) return null;
-    return { results: study.results, shown, exams };
+    const signals = study.signals === undefined ? [] : parseSignals(study.signals);
+    if (!signals) return null;
+    return { results: study.results, shown, exams, ...(signals.length && { signals }) };
 }
 
 /** Preserve independent answers even when two devices recorded them in the same millisecond. */
@@ -93,9 +96,11 @@ function mergeLegacy(a: string[], b: string[]): string[] {
 /** Merge each new round once, then replay its card IDs in chronological order. */
 export function mergeStudy(a: Study, b: Study): Study {
     const results = union(a.results, b.results, (r) => JSON.stringify([r.eventId, r.at, r.unit, r.topic, r.questionId, r.right, r.sure, r.shown]));
+    const signals = mergeSignals(a.signals, b.signals);
     const legacy = mergeLegacy(legacyCards(a), legacyCards(b));
     return {
         results,
+        ...(signals.length && { signals }),
         shown: legacy.concat(results.flatMap((r) => r.shown ?? [])),
         exams: union(a.exams ?? [], b.exams ?? [], (e) =>
             JSON.stringify([e.eventId, e.at, e.id, e.answers.map((answer) => [answer.id, answer.unit, answer.topic, answer.right])])),

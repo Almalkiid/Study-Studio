@@ -6,12 +6,15 @@ export type BookPage = { page?: number; firstLine?: number; text: string };
 type Excerpt = { text: string; line: number; page?: number };
 type Gap = { anchor: Excerpt; term: string; quote: string; prompt: string; rank: number };
 type Exercise = Pick<Question, "text" | "options" | "answer" | "explanation">;
+export interface BookPassage { text: string; location: string; page?: number }
 export interface BookLesson {
     id: string;
     name: string;
     location: string;
     cards: Card[];
     checks: Exercise[];
+    /** Only held in the draft. Course files contain the chosen cards and checks. */
+    passages: BookPassage[];
 }
 export interface BookDraft {
     source: string;
@@ -150,7 +153,8 @@ function buildLesson(id: string, heading: string, excerpts: Excerpt[]): BookLess
     }
     for (let i = 4; i < candidates.length && checks.length < 10; i++) checks.push(exercise(candidates[i], i));
     const name = heading || (pairs.length >= 2 ? pairs.map((g) => g.term) : [...terms.values()]).slice(0, 3).join(" · ").slice(0, 72);
-    return { id, name, location: location(excerpts[0]), cards, checks };
+    const passages = excerpts.map((a) => ({ text: a.text, page: a.page, location: location(a) }));
+    return { id, name, location: location(excerpts[0]), cards, checks, passages };
 }
 
 export function draftBook(source: string, fingerprint: string, pages: BookPage[]): BookDraft {

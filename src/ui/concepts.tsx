@@ -1,5 +1,4 @@
 import { useState } from "preact/hooks";
-import { foundationFor } from "../core/foundations";
 import type { MapNode, NodeStatus } from "../core/map";
 import type { ConceptProgress } from "../core/learning";
 import { isBook, type Subject } from "../subjects/course";
@@ -7,6 +6,7 @@ import "./concepts.css";
 
 interface Props {
     subject: Subject;
+    foundation: (node: MapNode) => MapNode | undefined;
     nodes: MapNode[];
     status: Map<string, NodeStatus>;
     onPlay: (n: MapNode) => void;
@@ -24,16 +24,16 @@ export function NextReview({ progress: p, now }: { progress: ConceptProgress; no
     );
 }
 
-export function Foundation({ subject, current, nodes, status, onPlay }: Props & { current: MapNode }) {
+export function Foundation({ foundation, current, status, onPlay }: Pick<Props, "foundation" | "status" | "onPlay"> & { current: MapNode }) {
     const p = status.get(current.id)?.progress;
-    const base = p && p.misses >= 2 && foundationFor(subject, current, nodes, status);
+    const base = p && p.misses >= 2 && foundation(current);
     if (!base) return null;
     return <button class="base-link" onClick={() => onPlay(base)}>Revisit a foundation · {base.topicName}</button>;
 }
 
 const categories = ["Demonstrated", "Learning", "Needs review", "New"] as const;
 type Scope = "All" | ConceptProgress["mastery"];
-export function ConceptPanel({ subject, nodes, status, onPlay, now }: Props & { now: number }) {
+export function ConceptPanel({ subject, nodes, status, onPlay, now, foundation }: Props & { now: number }) {
     const [filter, choose] = useState<Scope>("All");
     const [query, search] = useState("");
     const [open, expand] = useState(false);
@@ -72,7 +72,7 @@ export function ConceptPanel({ subject, nodes, status, onPlay, now }: Props & { 
                     value={query} onInput={(e) => search(e.currentTarget.value)} />
                 {visible.length === 0 && <p class="muted">No concepts match this filter.</p>}
                 {visible.map(({ node, p }) => {
-                    const base = foundationFor(subject, node, nodes, status);
+                    const base = foundation(node);
                     return (
                         <details key={node.id} class="concept-row">
                             <summary>

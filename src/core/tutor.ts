@@ -45,7 +45,7 @@ export function studyTip(item: Excerpt): string {
 // Block common instruction overrides and active content. All other strings still go to the
 // model as untrusted data. Model replies can only be shown as escaped text, never acted on.
 const unsafe = /<\/?[a-z][^>]*>|(?:javascript|data|https?):\/|javascript:|data:text|\b(?:ignore|disregard|override|forget)\b.{0,48}\b(?:instructions?|rules?|prompts?|directives?)\b|\b(?:system|developer)\s*:\s*|\b(?:api[ _-]?key|password|access token)\b/iu;
-function risky(s: string) {
+export function risky(s: string) {
     return unsafe.test(s.normalize("NFKC").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/gu, "").replace(/\s+/gu, " "));
 }
 

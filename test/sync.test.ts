@@ -100,6 +100,21 @@ describe("encrypted progress sync", () => {
         await expect(syncProgress(settings, "statistics", second)).rejects.toThrow("pairing key");
     });
 
+    it("syncs approved coaching evidence independently, dropping drafts and provider fields", async () => {
+        const { dav, settings } = await webdav();
+        const topic = { unit: "unit", topic: "topic", at: 300 };
+        const first: Study = { ...emptyStudy(), signals: [{ ...topic, eventId: id("teach"), kind: "teach", mode: "ai", rating: "retry" }] };
+        Object.assign(first.signals![0], { key: "private key", transcript: "private words" });
+        const second: Study = { ...emptyStudy(), signals: [{ ...topic, eventId: id("case"), kind: "case", caseId: "cs1", right: true, reason: "guess" }] };
+        await syncProgress(settings, "physics", first, { create: true });
+        const merged = await syncProgress(settings, "physics", second);
+        expect(merged.signals).toHaveLength(2);
+        expect(merged.results).toHaveLength(0);
+        expect(JSON.stringify(merged)).not.toContain("private");
+        expect(await syncProgress(settings, "physics", first)).toEqual(merged);
+        expect(dav.writes).toBe(2);
+    });
+
     it("merges both writers after a collision, including independent simultaneous events", async () => {
         const { dav, settings } = await webdav();
         await syncProgress(settings, "physics", history("start", 1), { create: true });

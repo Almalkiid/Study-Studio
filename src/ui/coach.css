@@ -1,0 +1,28 @@
+.coach { display: block; padding: 0 16px; overflow-wrap: anywhere; }
+.coach summary { padding: 16px 0; color: var(--violet-ink); font-weight: 700; cursor: pointer; }
+.coach-body, .coach-review, .coach-ai { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.coach-body { padding-bottom: 16px; }
+.coach-body .stack { gap: 6px; }
+.coach-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin: -6px 0; }
+.coach-actions .link { padding: 0; }
+.coach .coach-next { padding: 14px; background: var(--violet-soft); color: var(--violet-ink); border-radius: 14px; }
+.coach-next b { display: block; margin-bottom: 4px; }
+.coach-ai { border-top: 1px solid var(--edge); padding-top: 12px; }
+.coach-ai summary { padding: 8px 0; font-size: 14px; }
+.coach-ai pre { margin: 0; padding: 12px; font-size: 13px; white-space: pre-wrap; background: var(--track); border-radius: 12px; max-height: 16em; overflow: auto; }
+.coach-review blockquote { margin: 0; padding-left: 12px; border-inline-start: 3px solid var(--violet); white-space: pre-wrap; }
+.coach-review small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+.coach-review dl { display: grid; margin: 0; font-size: 14px; }
+.coach-review dl div { padding: 10px 0; border-top: 1px solid var(--edge); }
+.coach-review dt { font-weight: 700; }
+.coach-review dd { margin: 2px 0 0; }
+.coach-diagram { display: grid; margin: 0; gap: 24px; background: var(--track); border-radius: 16px; padding: 14px; text-align: center; }
+.coach-diagram figcaption { font-size: 13px; color: var(--muted); font-weight: 700; margin-bottom: -14px; }
+.coach-diagram div { position: relative; padding: 10px; background: var(--card); border-radius: 12px; border: 1px solid var(--line); }
+.coach-diagram div:nth-of-type(2) { background: var(--accent-soft); color: var(--accent-ink); }
+.coach-diagram div:last-child { background: var(--green-soft); color: var(--green-ink); }
+.coach-diagram small { color: inherit; margin: 0 0 4px; font-weight: 700; }
+.coach-diagram div + div::before, .coach-diagram div + div::after { content: ""; position: absolute; top: -22px; left: 50%; width: 2px; height: 16px; background: var(--muted); }
+.coach-diagram div + div::after { top: -13px; width: 7px; height: 7px; margin-left: -3.5px; background: transparent; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
+.coach-ratings { display: flex; gap: 6px; flex-wrap: wrap; }
+.coach-ratings .plain { flex: 1 0 80px; padding: 6px; font-size: 14px; }

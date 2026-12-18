@@ -1,3 +1,4 @@
+import { parseSignals } from "./signals";
 import { mergeStudy, progressFile, readProgressFile } from "./progress-file";
 import { resolveUnits, type Study } from "./rounds";
 import type { Bank } from "./types";
@@ -60,8 +61,11 @@ async function prepare(settings: SyncSettings, subject: string, bank?: Bank | nu
 type Connection = Awaited<ReturnType<typeof prepare>>;
 
 /** Project only event records. Extra fields from a user-imported JSON backup stay on the device. */
-function events({ results, exams, shown }: Study): Study {
+function events({ results, exams, shown, signals }: Study): Study {
+    const coaching = signals === undefined ? [] : parseSignals(signals);
+    if (!coaching) throw new Error("Check your local coaching history before syncing.");
     return {
+        ...(coaching.length && { signals: coaching }),
         results: results.map(({ eventId, topic, unit, questionId, at, right, sure, shown }) =>
             ({ eventId, topic, unit, questionId, at, right, sure, shown })),
         exams: (exams ?? []).map(({ eventId, id, at, answers }) =>

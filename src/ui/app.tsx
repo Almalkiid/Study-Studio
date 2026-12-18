@@ -11,8 +11,13 @@ import type { Bank, Question } from "../core/types";
 import { type Loaded, openQuestionFile, savePack } from "../store";
 import { isBook, isBuiltIn, type Subject } from "../subjects/course";
 import { courseFile } from "../course-store";
+import { buildGraph } from "../core/graph";
 import { conceptProgress } from "../core/learning";
 import { BookBuilder } from "./books";
+import type { SignalInput } from "../core/signals";
+import { Coach } from "./coach";
+import { AuditPreview, CaseLab } from "./cases";
+import { LearningNav, Workspace, type Activity } from "./workspace";
 import { Tutor } from "./tutor";
 import { LessonLab } from "./simulations";
 import { StudioBridge } from "./bridges";
@@ -32,6 +37,7 @@ export function mount(root: Element) {
 type Screen =
     | { name: "map" }
     | { name: "lab" }
+    | { name: "workspace"; active: Activity; focus?: Round["topic"] }
     | { name: "feed"; round: Round }
     | { name: "check"; round: Round }
     | { name: "exam"; node: MapNode; questions: Question[] }
@@ -39,7 +45,7 @@ type Screen =
     | { name: "done" };
 
 function App() {
-    const { shelf, writes, persist, update, merge, addCourse, archive, unavailable } = useShelf();
+    const { shelf, writes, persist, update, record, merge, addCourse, archive, unavailable } = useShelf();
     const [building, setBuilding] = useState(false);
     const [subject, select] = useState<Subject | null>(null);
     useEffect(() => { scrollTo(0, 0); }, [subject, building]);
@@ -55,16 +61,20 @@ function App() {
     const data = shelf[subject];
     return <>
         <Session key={subject} data={data} subject={subject} onExit={() => select(null)}
-            onMerge={(next) => merge(subject, next)}
+            onMerge={(next) => merge(subject, next)} onImport={(inputs) => record(subject, inputs)}
             onArchive={async () => { if (isBook(subject)) { await archive(subject); select(null); } }}
             update={(patch) => update(subject, patch)} keep={(next) => persist(subject, next)} />
         <SaveNotice subject={subject} data={data} state={writes[subject]} retry={() => persist(subject, data.study)} />
     </>;
 }
 
-type Actions = { onMerge: (s: Study) => { added: number; exams: number } | undefined; onArchive: () => Promise<void> };
+interface Actions {
+    onMerge: (s: Study) => { added: number; exams: number; signals: number } | undefined;
+    onArchive: () => Promise<void>;
+    onImport: (inputs: SignalInput[]) => void;
+}
 
-function Session({ data, subject, onExit, update, keep, onMerge, onArchive }: Actions & {
+function Session({ data, subject, onExit, update, keep, onMerge, onArchive, onImport }: Actions & {
     data: Loaded; subject: Subject; onExit: () => void; update: (patch: Partial<Loaded>) => void; keep: (study: Study) => void;
 }) {
     const [screen, setScreen] = useState<Screen>({ name: "map" });
@@ -93,10 +103,22 @@ function Session({ data, subject, onExit, update, keep, onMerge, onArchive }: Ac
     };
     const toMap = () => setScreen({ name: "map" });
 
+    const onOpen = (active: Activity) => setScreen({ name: "workspace", active });
+    const onRecord = (signal: SignalInput) => onImport([signal]);
+    if (screen.name === "workspace" && bank && pack) {
+        return <Workspace active={screen.active} focus={screen.focus} onOpen={onOpen} onBack={toMap}
+            subject={subject} bank={bank} pack={pack} study={study} onRecord={onRecord}
+            onPlay={(unit, topic) => {
+                const node = buildMap(bank, pack, subject === "personal").find((n) =>
+                    n.kind === "stage" && n.playable && n.unit === unit && n.topicName === topic);
+                if (node) play(node);
+            }} />;
+    }
     if (screen.name === "lab" && isBuiltIn(subject)) return <Lab subject={subject} onClose={toMap} />;
     if (screen.name === "feed") return <Feed round={screen.round} book={pack?.source ?? "Book"} onDone={() => setScreen({ name: "check", round: screen.round })} onClose={toMap} />;
     if (screen.name === "check") {
-        return <Check bank={bank!} round={screen.round} onAnswer={finish}
+        return <Check bank={bank!} subject={subject} onRecord={onRecord} round={screen.round} onAnswer={finish}
+            explore={(active) => setScreen({ name: "workspace", active, focus: screen.round.topic })}
             onNext={(after) => setScreen(roundsToday(after, Date.now()) === DAILY_GOAL ? { name: "done" } : { name: "map" })} />;
     }
     if (screen.name === "exam") {
@@ -107,7 +129,7 @@ function Session({ data, subject, onExit, update, keep, onMerge, onArchive }: Ac
     }
     if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} onMap={toMap} onAgain={() => play(screen.node)} />;
     if (screen.name === "done") return <Done study={study} onMore={playCurrent} onHome={toMap} />;
-    return <Home bank={bank} study={study} pack={pack} readFailed={readFailed} onPlay={play}
+    return <Home onOpen={onOpen} onImport={onImport} bank={bank} study={study} pack={pack} readFailed={readFailed} onPlay={play}
         subject={subject} onExit={onExit} onMerge={onMerge} onArchive={onArchive} onLab={() => setScreen({ name: "lab" })}
         onBank={(b) => update({ bank: b, study: resolveUnits(study, b) })}
         onPack={(p) => update({ pack: p })} />;
@@ -123,7 +145,8 @@ function streak(study: Study, now: number): number {
     return count;
 }
 
-function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, onExit, onLab, onMerge, onArchive }: Actions & {
+function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, onExit, onLab, onMerge, onArchive, onOpen, onImport }: Actions & {
+    onOpen: (id: Activity) => void;
     subject: Subject; onExit: () => void; onLab: () => void;
     bank: Bank | null; study: Study; pack: Pack | null; readFailed: boolean; onPlay: (n: MapNode) => void; onBank: (b: Bank) => void; onPack: (p: Pack) => void;
 }) {
@@ -157,6 +180,7 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, 
                     </div>
                 </div>
             </section>
+            {bank && pack && <LearningNav onOpen={onOpen} />}
             {isBuiltIn(subject) && (
                 <button class="open-lab" onClick={onLab}>
                     <span class="glyph"><Icon name="spark" /></span>
@@ -167,6 +191,10 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, 
             )}
             {readFailed && <p class="note bad">Your saved progress could not be read. Nothing will be saved until you reopen the app.</p>}
             {temporaryBank && <p class="note bad" role="alert">Your question file is open for this session. This device could not save it. Reopen the file next time.</p>}
+            {subject === "personal" && (!bank || !pack) && <details class="card audit-preview">
+                <summary>Try two audit scenarios</summary>
+                <AuditPreview />
+            </details>}
             {bank === null ? (
                 <section class="card">
                     <span class="emblem"><Icon name="file" /></span>
@@ -191,7 +219,7 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, 
                     <span class="muted">Backups contain progress for this subject only. Keep a copy somewhere safe.</span></div>
                 {opened !== null && <p class={opened.ok ? "note" : "note bad"}>{opened.text}</p>}
                 {restored !== null && <p class={restored.ok ? "note" : "note bad"}>{restored.text}</p>}
-                {bank && pack && <StudioBridge bank={bank} pack={pack} study={study} personal={subject === "personal"}
+                {bank && pack && <StudioBridge onImport={onImport} bank={bank} pack={pack} study={study} personal={subject === "personal"}
                     onPractice={(unit, topic) => {
                         const node = buildMap(bank, pack, subject === "personal").find((n) => n.playable && n.unit === unit && n.topicName === topic);
                         if (node) onPlay(node);
@@ -232,8 +260,9 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, 
                         if (backup === null) return setRestored({ text: "Choose a valid progress backup for this subject.", ok: false });
                         const counts = onMerge(backup);
                         if (!counts) return;
-                        const { added, exams } = counts;
-                        setRestored({ text: `Merged ${added} ${added === 1 ? "round" : "rounds"} and ${exams} ${exams === 1 ? "assessment" : "assessments"} into this session.`, ok: true });
+                        const { added, exams, signals } = counts;
+                        const extra = signals ? ` plus ${signals} coaching update${signals === 1 ? "" : "s"}` : "";
+                        setRestored({ text: `Merged ${added} ${added === 1 ? "round" : "rounds"} and ${exams} ${exams === 1 ? "assessment" : "assessments"}${extra} into this session.`, ok: true });
                     })()}><Tile icon="restore" title="Restore from a backup" hint="Bring back a saved copy" /></FileButton>
                 </div>
             </section>
@@ -272,6 +301,16 @@ function SagaMap({ subject, bank, study, pack, onPlay }: { subject: Subject; ban
     const now = Date.now();
     const nodes = buildMap(bank, pack, subject === "personal");
     const status = statusOf(nodes, study, now);
+    const byLesson = new Map(nodes.flatMap((n) => {
+        const progress = status.get(n.id)?.progress;
+        return n.topic && progress ? [[n.topic, { progress, node: n }] as const] : [];
+    }));
+    const graph = buildGraph(subject, pack, bank, study, now,
+        new Map([...byLesson].map(([lesson, value]) => [lesson, value.progress])));
+    const foundation = (n: MapNode) => {
+        const parent = n.topic && graph.foundation(n.topic);
+        return parent ? byLesson.get(parent.lesson)?.node : undefined;
+    };
     const current = nodes.find((n) => status.get(n.id)?.current);
     const reviews = nodes.filter((n) => {
         const st = status.get(n.id)!;
@@ -291,11 +330,11 @@ function SagaMap({ subject, bank, study, pack, onPlay }: { subject: Subject; ban
                 <div class="row"><span class="topic-line">Up next</span><button class="link" onClick={showOnMap}>Find on map</button></div>
                 <h2>{current.topicName ?? EXAM_NAME[current.kind]}</h2>
                 <span class="muted">{reason(current)}</span>
-                <Foundation subject={subject} current={current} nodes={nodes} status={status} onPlay={onPlay} />
+                <Foundation foundation={foundation} current={current} status={status} onPlay={onPlay} />
                 <button class="main" onClick={() => onPlay(current)}>{reviews.includes(current) ? "Start review" : current.kind === "stage" ? "Start round" : "Start challenge"}</button>
             </section>
         )}
-        <ConceptPanel subject={subject} nodes={nodes} status={status} onPlay={onPlay} now={now} />
+        <ConceptPanel foundation={foundation} subject={subject} nodes={nodes} status={status} onPlay={onPlay} now={now} />
         {reviews.length > 0 && (
             <details class="card review-list">
                 <summary>{reviews.length} {reviews.length === 1 ? "topic" : "topics"} to review</summary>
@@ -481,7 +520,8 @@ function FeedCard({ card, extra, book, topic, pick, onPick }: { card: Card; extr
 }
 
 /** The one exam question that decides the next round. */
-function Check({ bank, round, onAnswer, onNext }: {
+function Check({ bank, round, subject, onRecord, onAnswer, onNext, explore }: {
+    subject: Subject; onRecord: (s: SignalInput) => void; explore: (activity: Activity) => void;
     bank: Bank; round: Round; onAnswer: (round: Round, right: boolean, sure: boolean) => Study; onNext: (after: Study) => void;
 }) {
     const [chosen, setChosen] = useState<number | null>(null);
@@ -528,7 +568,14 @@ function Check({ bank, round, onAnswer, onNext }: {
                         <p>{progress.reason}</p>
                         <NextReview progress={progress} now={now} />
                     </section>}
+                    {(!right || !sure) && <CaseLab question={q} chosen={chosen!} sure={sure!}
+                        topic={round.topic} subject={subject} onRecord={onRecord} />}
+                    <Coach question={q} chosen={chosen!} sure={sure!} study={after} onRecord={onRecord} />
                     <Tutor question={q} chosen={chosen!} sure={sure!} study={after} />
+                    <div class="pair check-actions">
+                        <button class="plain" onClick={() => explore("graph")}>See topic links</button>
+                        <button class="plain" onClick={() => explore("plan")}>View my plan</button>
+                    </div>
                     <div class="foot"><button class="main" onClick={() => onNext(after)}>Back to the map</button></div>
                 </>}
         </main>

@@ -1,4 +1,6 @@
-import { conceptProgress } from "./learning";
+import type { Signal } from "./signals";
+import { courses } from "../subjects";
+import { conceptProgress, matches, type ConceptProgress } from "./learning";
 import type { Card, Pack, TopicPack } from "./pack";
 import { dayOf } from "./score";
 import type { Bank, Question } from "./types";
@@ -17,6 +19,8 @@ export interface CheckResult {
 }
 
 export interface Study {
+    /** Optional, ungraded evidence and prerequisite edits. */
+    signals?: Signal[];
     /** One per finished round, oldest first */
     results: CheckResult[];
     /** Card ids in the order they were shown */
@@ -117,14 +121,50 @@ function cardsFor(topic: TopicPack, mode: Mode, study: Study, weak: boolean): Ca
     return leastSeen([...pick(false, false), ...pick(true, false)], study, 2);
 }
 
+/** Author estimates for the five checks of each starter lesson, indexed by stable ID.
+ * 0 identifies a definition or direct substitution, 1 an application, 2 a transfer,
+ * comparison or multi-step task. Never infer the demand of an uploaded question. */
+const bands: Record<string, number[]> = {
+    "statistics/1/1": [1, 0, 0, 2, 1],
+    "statistics/1/2": [0, 1, 2, 1, 0],
+    "statistics/1/3": [0, 1, 2, 1, 2],
+    "statistics/2/1": [1, 0, 1, 0, 2],
+    "statistics/2/2": [1, 1, 2, 0, 2],
+    "statistics/2/3": [0, 0, 1, 2, 1],
+    "physics/1/1": [1, 0, 0, 2, 1],
+    "physics/1/2": [1, 1, 0, 2, 0],
+    "physics/1/3": [1, 0, 2, 1, 2],
+    "physics/2/1": [1, 1, 0, 0, 2],
+    "physics/2/2": [0, 1, 2, 2, 1],
+    "physics/2/3": [2, 1, 0, 1, 2],
+};
+
+export function checkBand(question: Question): number | undefined {
+    // Use identity rather than trusting an arbitrary imported ID.
+    if (!courses.statistics.bank.questions.includes(question) && !courses.physics.bank.questions.includes(question)) return;
+    const [lesson, i] = question.id.split("/check/");
+    return bands[lesson]?.[Number(i)];
+}
+
+export function supportFor(p: ConceptProgress, study: Study, topic: Topic) {
+    // A run of uncertainty can warrant extra support even without two outright misses.
+    const recent = p.state === "learning" && p.attempts >= 3
+        ? study.results.filter((r) => matches(topic, r)).sort((a, b) => b.at - a.at).slice(0, 3) : [];
+    const examples = p.state === "weak" || (recent.length === 3 && recent.every((r) => !r.right || !r.sure));
+    const target = p.state === "weak" || p.state === "learning" ? 0 : p.distinct > 0 ? 2 : 1;
+    return { examples, target };
+}
+
 /** The round for one stage on the map: a new topic is taught, a known one is reviewed, anything else gets another angle. */
 export function stageRound(topic: TopicPack, bank: Bank | null, study: Study, now: number, random: Random = Math.random): Round {
     const questions = bank ? questionsFor(bank, topic) : [];
-    const { state, reviewId, avoidId } = conceptProgress(study, topic, now, questions.map((q) => q.id));
+    const progress = conceptProgress(study, topic, now, questions.map((q) => q.id));
+    const { state, reviewId, avoidId } = progress;
+    const { examples, target } = supportFor(progress, study, topic);
     const mode: Mode = state === "new" ? "new" : state === "known" || state === "due" ? "review" : "angle";
     const scheduled = questions.find((q) => q.id === reviewId);
-    const question = scheduled ?? (bank === null ? null : pickCheck(bank, topic, study, random, avoidId));
-    return { topic, mode, cards: cardsFor(topic, mode, study, state === "weak"), question };
+    const question = scheduled ?? (bank === null ? null : pickCheck(bank, topic, study, random, avoidId, target));
+    return { topic, mode, cards: cardsFor(topic, mode, study, examples), question };
 }
 
 /** Cards never shown come first, then those shown longest ago, keeping the pack's order. */
@@ -136,7 +176,7 @@ function leastSeen(cards: Card[], study: Study, count: number): Card[] {
 const questionsFor = (bank: Bank, topic: TopicPack) => bank.questions.filter((q) => q.topic === topic.topic && q.unit === topic.unit);
 
 /** A question on the topic not used before, else the one used longest ago. null when the bank has none. */
-export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Random = Math.random, avoidId: string | null = null): Question | null {
+export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Random = Math.random, avoidId: string | null = null, target = 1): Question | null {
     const questions = questionsFor(bank, topic);
     if (questions.length === 0) return null;
     const other = questions.filter((q) => q.id !== avoidId);
@@ -146,7 +186,12 @@ export function pickCheck(bank: Bank, topic: TopicPack, study: Study, random: Ra
         for (const a of exam.answers) used.set(a.id, Math.max(used.get(a.id) ?? -Infinity, exam.at));
     }
     const fresh = all.filter((q) => !used.has(q.id));
-    if (fresh.length > 0) return fresh[Math.floor(random() * fresh.length)];
+    if (fresh.length > 0) {
+        const distance = (q: Question) => Math.abs((checkBand(q) ?? target) - target);
+        const best = fresh.reduce((n, q) => Math.min(n, distance(q)), Infinity);
+        const pool = fresh.filter((q) => distance(q) === best);
+        return pool[Math.floor(random() * pool.length)];
+    }
     return all.reduce((a, b) => (used.get(b.id)! < used.get(a.id)! ? b : a));
 }
 
