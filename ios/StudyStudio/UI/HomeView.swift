@@ -1,0 +1,364 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Which file the importer is open for.
+enum FileTarget {
+    case bank, pack, restore, folder
+}
+
+struct HomeView: View {
+    @Environment(AppModel.self) private var model
+    @State private var importing = false
+    @State private var importTarget = FileTarget.bank
+    @State private var showFiles = false
+    @State private var exporting = false
+    /// The stop shown on the right page, on two pages
+    @State private var stop: MapNode?
+
+    var body: some View {
+        NavigationStack {
+            BookReader { book in
+                if book {
+                    // Open foldable or wide screen: the map on the left page, everything else on the right
+                    HStack(spacing: 0) {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                Group {
+                                    if model.current?.ready == true {
+                                        SagaMapView(proxy: proxy) { node in withAnimation(.snappy) { stop = node } }
+                                            .id(model.currentID).transition(.opacity)
+                                    } else {
+                                        emptyMap
+                                    }
+                                }
+                                .padding(.leading, 18).padding(.trailing, Book.gutter).padding(.bottom, 32)
+                            }
+                            .scrollIndicators(.hidden)
+                        }
+                        .modifier(LeftPage())
+                        ScrollView {
+                            VStack(spacing: 16) { side(book: true) }
+                                .padding(.leading, Book.gutter).padding(.trailing, 18).padding(.bottom, 32)
+                        }
+                        .scrollIndicators(.hidden)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .background(alignment: .top) { backdrop }
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 16) {
+                                side(book: false)
+                                if model.current?.ready == true {
+                                    SagaMapView(proxy: proxy).id(model.currentID).transition(.opacity)
+                                }
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 32)
+                            .frame(maxWidth: 600)
+                            .frame(maxWidth: .infinity)
+                        }
+                        .background(alignment: .top) { backdrop }
+                        .scrollIndicators(.hidden)
+                    }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { model.notice = nil; showFiles = true } label: {
+                        Image(systemName: "folder.fill")
+                    }
+                    .accessibilityLabel("Your files")
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .sheet(isPresented: $showFiles) {
+            FilesSheet(onImport: open, exporting: $exporting)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: importTarget == .folder ? [.folder] : [.json]) { result in
+            guard case .success(let url) = result else { return }
+            if importTarget == .folder { model.linkFolder(url); return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                model.notice = Notice(text: "That file could not be opened.", ok: false)
+                return
+            }
+            switch importTarget {
+            case .bank: model.openQuestionFile(data)
+            case .pack: model.openPack(data)
+            case .restore: model.restore(data)
+            case .folder: break
+            }
+        }
+        .fileExporter(isPresented: $exporting, document: JSONDocument(data: model.backup()), contentType: .json,
+                      defaultFilename: "Study Studio progress \(Date.now.formatted(.iso8601.year().month().day())).json") { _ in }
+        .fullScreenCover(item: Binding(get: { model.session }, set: { model.session = $0 })) { _ in
+            PlayView()
+        }
+        .tint(Palette.accent)
+    }
+
+    /// Title, today's goal, notices and the steps to get a course ready.
+    @ViewBuilder
+    private func side(book: Bool) -> some View {
+        header
+        GoalPanel(study: model.study)
+        if model.readFailed {
+            NoteView(text: "Your saved progress could not be read. Nothing will be saved until you reopen the app.", ok: false)
+        }
+        if let notice = model.notice, !showFiles { NoteView(text: notice.text, ok: notice.ok) }
+        if model.current?.ready != true {
+            if model.folderName == nil {
+                prompt(symbol: "folder.fill.badge.plus", title: "Link your study folder",
+                       text: "Choose your Study Studio folder in iCloud Drive or your Obsidian vault. The app loads your packs and question bank from it every time, and saves your progress there.",
+                       button: "Choose folder", secondary: ("Open a single file instead", { open(model.bank == nil ? .bank : .pack) })) { open(.folder) }
+            } else if model.syncing {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading from \(model.folderName ?? "your folder")…").font(.subheadline).foregroundStyle(Palette.muted)
+                }
+                .cardStyle()
+            } else {
+                prompt(symbol: "tray.fill", title: model.bank == nil ? "No question bank found" : "No study packs found",
+                       text: model.bank == nil
+                        ? "Put your Test Prep Studio question file (.json) in the \"Question banks\" folder of \(model.folderName ?? "your folder")."
+                        : "Put your card packs (.json) in the \"Study packs\" folder of \(model.folderName ?? "your folder").",
+                       button: "Check again", secondary: ("Choose another folder", { open(.folder) })) { model.refreshFolder(announce: true) }
+            }
+        } else if book, let course = model.current, let bank = course.bank {
+            if let node = stop, model.nodes.contains(where: { $0.id == node.id }) {
+                StopSheet(node: node, status: statusOf(model.nodes, model.study, model.now)[node.id] ?? NodeStatus()) {
+                    stop = nil
+                    model.play(node)
+                }
+                .overlay(alignment: .topTrailing) {
+                    Button { withAnimation(.snappy) { stop = nil } } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.tertiary)
+                    }
+                    .padding(14)
+                    .accessibilityLabel("Close")
+                }
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: .black.opacity(0.06), radius: 12, y: 6)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+            CourseSummary(course: course, bank: bank)
+        }
+    }
+
+    /// The left page before a course is ready.
+    private var emptyMap: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "map.fill").font(.system(size: 54)).foregroundStyle(Palette.edge)
+            Text("Your map appears here").font(.headline).foregroundStyle(Palette.muted)
+        }
+        .frame(maxWidth: .infinity, minHeight: 420)
+    }
+
+    private func open(_ target: FileTarget) {
+        importTarget = target
+        importing = true
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Study Studio").font(.largeTitle.bold()).foregroundStyle(Palette.text)
+            if model.courses.count > 1 {
+                Menu {
+                    ForEach(model.courses) { course in
+                        Button {
+                            withAnimation(.snappy) { model.select(course.id) }
+                        } label: {
+                            if course.id == model.currentID {
+                                Label(course.title, systemImage: "checkmark")
+                            } else {
+                                Text(course.ready ? course.title : "\(course.title) (incomplete)")
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "books.vertical.fill")
+                        Text(model.current?.title ?? "Choose a course").lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.blueInk)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Palette.blueSoft, in: Capsule())
+                }
+                .accessibilityLabel("Course: \(model.current?.title ?? "none"). Change course")
+            } else if let title = model.current?.title, model.current?.ready == true {
+                Label(title, systemImage: "books.vertical.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            Palette.bg
+            RadialGradient(colors: [Color(hex: 0x5a78ff, opacity: 0.13), .clear], center: UnitPoint(x: 0.8, y: 0), startRadius: 0, endRadius: 380)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func prompt(symbol: String, title: String, text: String, button: String,
+                        secondary: (String, () -> Void)? = nil, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(Palette.blueInk)
+                .frame(width: 48, height: 48)
+                .background(Palette.blueSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(text).font(.subheadline).foregroundStyle(Palette.muted)
+            }
+            Button(button, action: action).buttonStyle(.main)
+            if let secondary {
+                Button(secondary.0, action: secondary.1)
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .cardStyle()
+    }
+}
+
+/// Today's goal, streak and a ring of five arcs.
+struct GoalPanel: View {
+    let study: Study
+
+    var body: some View {
+        let now = nowMillis()
+        let today = roundsToday(study, now)
+        NightPanel {
+            HStack(spacing: 16) {
+                GoalRing(done: today)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(today >= dailyGoal ? "Goal reached" : today == 0 ? "Ready when you are" : "\(dailyGoal - today) to go")
+                        .font(.title2.bold())
+                    Text("Today's goal: \(dailyGoal) stages. Pass each one to open the next.")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.65))
+                    Label("\(streak(study, now)) day streak", systemImage: "flame.fill")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(Color(hex: 0xffb26b))
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// Open a pack, back up and restore.
+struct FilesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let onImport: (FileTarget) -> Void
+    @Binding var exporting: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Your files").font(.title3.bold())
+                Text("Your cards and your progress live on this device. Keep a copy somewhere safe.")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+            }
+            if let notice = model.notice { NoteView(text: notice.text, ok: notice.ok) }
+            folderSection
+            VStack(spacing: 0) {
+                tile("book.closed.fill", Palette.green, "Open a study pack", "Load the cards you study") { pick(.pack) }
+                Divider().padding(.leading, 62)
+                tile("square.and.arrow.down.fill", Palette.accent, "Back up my progress", "Save a copy to Files or Drive") {
+                    dismiss(); exporting = true
+                }
+                Divider().padding(.leading, 62)
+                tile("arrow.counterclockwise", Palette.orange, "Restore from a backup", "Bring back a saved copy") { pick(.restore) }
+                Divider().padding(.leading, 62)
+                tile("doc.text.fill", Palette.violet, model.bank == nil ? "Open your question file" : "Replace the question file",
+                     model.bank.map { "\($0.name) · \($0.questions.count) questions" } ?? "Test Prep Studio's .json file") { pick(.bank) }
+            }
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .background(Palette.bg)
+    }
+
+    @ViewBuilder
+    private var folderSection: some View {
+        VStack(spacing: 0) {
+            if let name = model.folderName {
+                HStack(spacing: 14) {
+                    Image(systemName: "icloud.fill")
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Color(hex: 0x0ea5e9).gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+                        Text(model.syncing ? "Loading…" : "Linked. Loads every time you open the app").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                    Spacer()
+                    Button { model.refreshFolder(announce: true) } label: {
+                        Image(systemName: "arrow.clockwise").font(.body.weight(.semibold))
+                    }
+                    .disabled(model.syncing)
+                    .accessibilityLabel("Load again")
+                    Menu {
+                        Button("Choose another folder") { pick(.folder) }
+                        Button("Unlink", role: .destructive) { model.unlinkFolder() }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.body.weight(.semibold))
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+            } else {
+                tile("folder.fill.badge.plus", Color(hex: 0x0ea5e9), "Link a study folder", "iCloud Drive or your Obsidian vault") { pick(.folder) }
+            }
+        }
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func pick(_ target: FileTarget) {
+        dismiss()
+        // The importer opens once the sheet has gone
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { onImport(target) }
+    }
+
+    private func tile(_ symbol: String, _ color: Color, _ title: String, _ hint: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+                    Text(hint).font(.footnote).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+/// The progress backup, handed to the system's save dialog.
+struct JSONDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
