@@ -42,3 +42,11 @@ These labels describe observed performance on the available questions. The 24-ho
 ## Checks
 
 The learning tests compare dates and recall against the installed scheduler and exercise replay, reverse-order histories, same-time conflicts, misses on challenges, one-item banks, independent checks and repeated practice. Browser tests cover direct practice, filters, the evidence display, backup recovery and cross-device transfer. Graph tests cover cycle handling, unlinked imports and foundation ranking. Planner tests check level selection, directed practice, returned studio results and FSRS precedence. Browser tests trace a learner through both case branches, source-checked AI feedback, self-rating, backup and reload. Real-world retention and transfer outcomes still require learner evaluation.
+
+## Fill-the-blank pictures (decision, Dec 2026)
+
+- A review or another-angle round ends with one picture question when the learner has already seen a drawing in that topic.
+- The question hides one highlighted (bold) caption word of the drawing. The two other choices are highlighted words from the topic's other drawings. A drawing with no such word, or a topic with fewer than two other words, gives no question.
+- Choice order and the hidden word come from an FNV-1a hash of the card ID, so every device (web and iPhone) builds the same question. Generated IDs end in `#blank`; they are never stored in pack files.
+- These questions are practice only. They are not graded checks and never change mastery or reviews.
+- Acceptance: `test/blanks.test.ts`; checked against the private Units 1–3 drawings (44 of 44 produce a question).

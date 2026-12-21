@@ -1,6 +1,7 @@
 import type { Signal } from "./signals";
 import { courses } from "../subjects";
 import { conceptProgress, matches, type ConceptProgress } from "./learning";
+import { seenBlanks } from "./blanks";
 import type { Card, Pack, TopicPack } from "./pack";
 import { dayOf } from "./score";
 import type { Bank, Question } from "./types";
@@ -116,9 +117,10 @@ function cardsFor(topic: TopicPack, mode: Mode, study: Study, weak: boolean): Ca
         const pairs = weak ? 2 : 1;
         const ideas = leastSeen(pick(true, true), study, pairs);
         const questions = leastSeen(pick(true, false), study, pairs);
-        return ideas.flatMap((idea, i) => [idea, questions[i]]);
+        return [...ideas.flatMap((idea, i) => [idea, questions[i]]), ...leastSeen(seenBlanks(topic, study.shown), study, 1)];
     }
-    return leastSeen([...pick(false, false), ...pick(true, false)], study, 2);
+    // A review ends with a picture to complete when the learner has already seen one of the topic's drawings.
+    return [...leastSeen([...pick(false, false), ...pick(true, false)], study, 2), ...leastSeen(seenBlanks(topic, study.shown), study, 1)];
 }
 
 /** Author estimates for the five checks of each starter lesson, indexed by stable ID.

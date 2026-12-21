@@ -54,7 +54,7 @@ const plainDrawing = (s: string): boolean => {
  *  the pack check knew about drawings never went through it. */
 export function cardImage(card: Card): string | undefined {
     const image: unknown = card.image;
-    return card.kind === "explain" && typeof image === "string" && image.length <= IMAGE_MAX && plainDrawing(image) ? image : undefined;
+    return (card.kind === "explain" || card.id.endsWith("#blank")) && typeof image === "string" && image.length <= IMAGE_MAX && plainDrawing(image) ? image : undefined;
 }
 
 /** Everything wrong with a pack, one line each. Empty when it is fine. */
