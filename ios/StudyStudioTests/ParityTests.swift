@@ -6,9 +6,24 @@ import XCTest
 @testable import StudyStudio
 #endif
 
+/// Moves the device to a time zone, or back to its own with nil
+func useZone(_ name: String?) {
+    if let name { setenv("TZ", name, 1) } else { unsetenv("TZ") }
+    tzset()
+    NSTimeZone.resetSystemTimeZone()
+}
+
 /// Compares the Swift engine with the web engine on 40 generated study histories (Fixtures/parity.json, written by
 /// scripts/ios-data.ts from the original Statistics and Physics courses).
 final class ParityTests: XCTestCase {
+    // Calendar days are local, and the fixture was written in UTC, so these tests run in UTC on any machine
+    private static let home = getenv("TZ").map { String(cString: $0) }
+    override class func setUp() {
+        _ = home
+        useZone("UTC")
+    }
+    override class func tearDown() { useZone(home) }
+
     static let fixture: JSONValue = {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/parity.json")
         let data = try! Data(contentsOf: url)
@@ -157,19 +172,16 @@ final class ParityTests: XCTestCase {
                 XCTAssertEqual(plan.map(\.approach), e.map { $0["approach"]!.string! }, "case \(n) \(focus)")
             }
             XCTAssertEqual(pack.topics.map { scenarioFor(subject, $0)?.id }, c["cases"]!.array!.map(\.string), "case \(n)")
-            // Calendar days are local, and the fixture was written in UTC.
-            if TimeZone.current.secondsFromGMT() == 0 {
-                let p = learningProfile(s, now), e = c["profile"]!
-                XCTAssertEqual(p.checks, Int(e["checks"]!.number!))
-                XCTAssertEqual(p.days, Int(e["days"]!.number!))
-                XCTAssertEqual(p.weeks.map(\.checks), e["weeks"]!.array!.map { Int($0["checks"]!.number!) })
-                XCTAssertEqual(p.first.correct, Int(e["first"]!["correct"]!.number!))
-                XCTAssertEqual(p.delayed.total, Int(e["delayed"]!["total"]!.number!))
-                XCTAssertEqual(p.confidentMisses, Int(e["confidentMisses"]!.number!))
-                XCTAssertEqual(p.reflection?.days, e["reflection"]?["days"].flatMap { $0.number.map(Int.init) })
-                XCTAssertEqual(p.cases, Int(e["cases"]!.number!))
-                XCTAssertEqual(p.snapshots, Int(e["snapshots"]!.number!))
-            }
+            let p = learningProfile(s, now), e = c["profile"]!
+            XCTAssertEqual(p.checks, Int(e["checks"]!.number!))
+            XCTAssertEqual(p.days, Int(e["days"]!.number!))
+            XCTAssertEqual(p.weeks.map(\.checks), e["weeks"]!.array!.map { Int($0["checks"]!.number!) })
+            XCTAssertEqual(p.first.correct, Int(e["first"]!["correct"]!.number!))
+            XCTAssertEqual(p.delayed.total, Int(e["delayed"]!["total"]!.number!))
+            XCTAssertEqual(p.confidentMisses, Int(e["confidentMisses"]!.number!))
+            XCTAssertEqual(p.reflection?.days, e["reflection"]?["days"].flatMap { $0.number.map(Int.init) })
+            XCTAssertEqual(p.cases, Int(e["cases"]!.number!))
+            XCTAssertEqual(p.snapshots, Int(e["snapshots"]!.number!))
         }
     }
 
@@ -195,8 +207,6 @@ final class ParityTests: XCTestCase {
                     XCTAssertEqual(mine?.done, stop["done"]?.bool, "case \(n) \(unit)")
                 }
             }
-            // Calendar days are local, and the fixture was written in UTC.
-            guard TimeZone.current.secondsFromGMT() == 0 else { continue }
             check(studyDays(s, now), e["days"]!, "case \(n)")
             XCTAssertEqual(stillOpen(s, bank.questions.map(\.id)), Int(e["open"]!.number!), "case \(n)")
             XCTAssertEqual(answeredToday(s, now), e["answered"]!.bool, "case \(n)")
@@ -209,8 +219,6 @@ final class ParityTests: XCTestCase {
 
     /// Skip and gold tests: the path, what is offered, and everything that must leave a skipped lesson alone.
     func testUnitTests() throws {
-        // Calendar days are local, and the fixture was written in UTC.
-        try XCTSkipIf(TimeZone.current.secondsFromGMT() != 0)
         let rows = Self.fixture["unitTests"]!.array!
         XCTAssertEqual(rows.count, 60)
         for (n, c) in rows.enumerated() {

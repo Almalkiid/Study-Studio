@@ -19,7 +19,7 @@ struct SagaMapView: View {
         let fixes = model.pack.flatMap { pack in model.bank.map { fixRounds(pack, $0, model.study, model.now) } } ?? [:]
         VStack(spacing: 16) {
             ForEach(worlds.reversed(), id: \.self) { w in
-                world(w, nodes.filter { $0.world == w }, status, fixes)
+                world(w, nodes.filter { $0.world == w }, status, fixes, lastStop: nodes.last?.id)
             }
             if current == nil {
                 Text("You've cleared every stop that has cards. The next units' cards are on the way. Stages that glow are due for review.")
@@ -42,6 +42,7 @@ struct SagaMapView: View {
         .sheet(item: $selected) { node in
             ScrollView {
                 StopSheet(node: node, status: status[node.id] ?? NodeStatus()) { node in
+                    guard selected != nil else { return }
                     selected = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.play(node) }
                 }
@@ -53,28 +54,34 @@ struct SagaMapView: View {
         }
     }
 
-    private func world(_ w: Int, _ own: [MapNode], _ status: [String: NodeStatus], _ fixes: [String: [Round]]) -> some View {
+    private func world(_ w: Int, _ own: [MapNode], _ status: [String: NodeStatus], _ fixes: [String: [Round]], lastStop: String?) -> some View {
         let style = WorldStyle.of(w)
         let passed = own.filter { $0.playable && status[$0.id]?.passed == true }.count
         let stars = own.reduce(0) { $0 + (status[$1.id]?.stars ?? 0) }
         let indexed = Array(own.enumerated())
         return VStack(spacing: 0) {
             // Climbing: the last stop of the world sits at the top, under nothing but the world above
-            ForEach(indexed.reversed(), id: \.element.id) { i, n in
-                stop(n, i, w, own, status, fixes, style)
+            VStack(spacing: 0) {
+                ForEach(indexed.reversed(), id: \.element.id) { i, n in
+                    stop(n, i, w, own, status, fixes, style)
+                }
+            }
+            .backgroundPreferenceValue(StopCentres.self) { stops in
+                GeometryReader { geo in
+                    Trail(stops: stops.map { geo[$0] }, size: geo.size, last: own.last?.id == lastStop, style: style)
+                }
             }
             banner(w, own[0].worldName, passed: passed, of: own.count, stars: stars, style: style)
                 .padding(.top, 8)
         }
         .padding(.horizontal, 12).padding(.top, 20).padding(.bottom, 12)
-        .background(style.ground)
+        .background { Land(style: style) }
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     private func banner(_ w: Int, _ name: String, passed: Int, of total: Int, stars: Int, style: WorldStyle) -> some View {
         Row(spacing: 12) {
-            Image(systemName: "building.columns.fill")
-                .font(.title3).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            Scenery(style: style, index: 0, size: 38)
                 .frame(width: 44, height: 44)
                 .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
@@ -102,18 +109,25 @@ struct SagaMapView: View {
         let st = status[n.id] ?? NodeStatus()
         let shift = Self.shift[i % Self.shift.count]
         let sceneryLeft = shift > 0 || (shift == 0 && i % 16 < 8)
+        let friendRight = shift < 0 || (shift == 0 && sceneryLeft)
         let firstOfUnit = n.unit != nil && (i == 0 || own[i - 1].unit != n.unit)
         let skip = firstOfUnit ? skipTest(own, status, model.study, n.unit!, model.now) : nil
         let goldReady = st.gold == .ready && !st.current
         VStack(spacing: 0) {
             if n.kind == .castle { areaLine("The final exam", style) }
             ZStack {
-                HStack {
-                    if !sceneryLeft { Spacer() }
+                // The friend beside the current stop takes the scenery's place when both would be on one side
+                if !st.current || shift == 0 {
                     Scenery(style: style, index: i)
-                    if sceneryLeft { Spacer() }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: sceneryLeft ? .topLeading : .topTrailing)
+                        .padding(.horizontal, -4)
                 }
-                .padding(.horizontal, 8)
+                // The smaller one hangs down towards the stop below, so it also stays away from a friend there
+                if i % 3 == 0 && !st.current && !(i > 0 && status[own[i - 1].id]?.current == true) {
+                    Scenery(style: style, index: i + 3, size: 62)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: sceneryLeft ? .bottomLeading : .bottomTrailing)
+                        .padding(.horizontal, 62).offset(y: 8)
+                }
                 VStack(spacing: 6) {
                     if st.current || goldReady {
                         Text(goldReady ? "GOLD TEST" : n.kind == .stage ? "START" : "TAKE IT")
@@ -127,18 +141,25 @@ struct SagaMapView: View {
                     NodeButton(node: n, status: st, style: style) {
                         if let onPick { onPick(n) } else { selected = n }
                     }
+                    .anchorPreference(key: StopCentres.self, value: .center) { [$0] }
+                    .overlay(alignment: friendRight ? .bottomTrailing : .bottomLeading) {
+                        if st.current {
+                            Guide(size: 84).modifier(Bob()).offset(x: friendRight ? 88 : -88, y: 8).allowsHitTesting(false)
+                        }
+                    }
                     if st.skipped || st.gold != nil {
                         Text(st.skipped ? "Skipped" : st.gold == .won ? "Gold" : "Passed")
-                            .font(.caption.weight(.bold)).foregroundStyle(style.ink)
+                            .font(.caption.weight(.bold)).foregroundStyle(style.ink).onPath()
                             .padding(.top, 8).accessibilityHidden(true)
                     } else if n.kind == .stage && st.passed {
                         HStack(spacing: 2) {
                             ForEach(1...3, id: \.self) { k in
                                 Image(systemName: "star.fill")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(k <= st.stars ? Color(hex: 0xffc61a) : Palette.edge)
+                                    .foregroundStyle(k <= st.stars ? Color(hex: 0xf5b400) : Palette.muted.opacity(0.45))
                             }
                         }
+                        .onPath().padding(.top, 5).accessibilityHidden(true)
                     }
                 }
                 .offset(x: shift * 46)
@@ -171,7 +192,7 @@ struct SagaMapView: View {
             Capsule().fill(style.base.opacity(0.3)).frame(minWidth: 12, maxHeight: 2)
             Text(text).font(.caption.weight(.heavy)).textCase(.uppercase).kerning(0.4)
                 .foregroundStyle(style.ink).lines(2).multilineTextAlignment(.center)
-                .minimumScaleFactor(0.8).layoutPriority(1)
+                .minimumScaleFactor(0.8).onPath().layoutPriority(1)
             Capsule().fill(style.base.opacity(0.3)).frame(minWidth: 12, maxHeight: 2)
         }
         .padding(.vertical, 10)
@@ -193,29 +214,30 @@ struct SideStops: View {
             Row(alignment: .top, stacked: .center, spacing: 30) {
                 if !fixes.isEmpty {
                     square("arrow.triangle.2.circlepath", fixes.count == 1 ? "Fix 1 past mistake" : "Fix \(fixes.count) past mistakes",
-                           (0x2f7fe0, 0x1c5cab)) { model.ask(fixes) }
+                           (0x6aa8ff, 0x2f7fe0, 0x1c5cab)) { model.ask(fixes) }
                 }
                 if let stop {
-                    square("briefcase.fill", stop.done ? "Case · Done" : "Case", (0xff7a45, 0xc24d1d)) { model.go(.caseStudy(stop.topic)) }
+                    square("briefcase.fill", stop.done ? "Case · Done" : "Case", (0xffa27c, 0xe4602c, 0xc24d1d)) { model.go(.caseStudy(stop.topic)) }
                 }
             }
             .padding(.top, 14).padding(.bottom, 22)
         }
     }
 
-    private func square(_ symbol: String, _ title: String, _ colors: (UInt32, UInt32), action: @escaping () -> Void) -> some View {
+    private func square(_ symbol: String, _ title: String, _ colors: (UInt32, UInt32, UInt32), action: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return VStack(spacing: 14) {
             Button(action: action) {
                 Image(systemName: symbol)
                     .font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
                     .frame(width: 70, height: 64)
-                    .background(Color(hex: colors.0), in: shape)
-                    .background(Color(hex: colors.1), in: shape.offset(y: 7))
+                    .background {
+                        Coin(shape: shape, colors: (Color(hex: colors.0), Color(hex: colors.1), Color(hex: colors.2)), size: CGSize(width: 70, height: 64))
+                    }
             }
             .buttonStyle(NodePressStyle())
             .accessibilityLabel("\(title) · \(shortUnit(unit))")
-            Text(title).font(.caption.weight(.bold)).foregroundStyle(ink).multilineTextAlignment(.center)
+            Text(title).font(.caption.weight(.bold)).foregroundStyle(ink).multilineTextAlignment(.center).onPath()
                 .frame(width: type.isAccessibilitySize ? 240 : 96).accessibilityHidden(true)
         }
     }
@@ -228,18 +250,26 @@ struct NodeButton: View {
     let style: WorldStyle
     let action: () -> Void
     @State private var glow = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private var state: String {
         !node.playable ? "soon" : status.current ? "current" : status.passed ? "passed" : status.unlocked ? "open" : "locked"
     }
 
-    private var colors: (base: Color, edge: Color) {
-        if state == "soon" || state == "locked" { return (base: Color(hex: 0xd3d8df), edge: Color(hex: 0xa9b1bc)) }
+    private var colors: (top: Color, base: Color, edge: Color) {
+        if state == "soon" || state == "locked" { return (top: Color(hex: 0xeef0f3), base: Color(hex: 0xd3d8df), edge: Color(hex: 0xa9b1bc)) }
         // A passed boss is violet until its gold test
-        if state == "passed" && status.gold != nil && status.gold != .won { return (base: Color(hex: 0x6d5cff), edge: Color(hex: 0x4b3bd6)) }
-        if state == "passed" { return (base: Color(hex: 0xf5b400), edge: Color(hex: 0xb07800)) }
-        if node.kind == .castle { return (base: Color(hex: 0xf5a500), edge: Color(hex: 0xb06a00)) }
-        return (base: style.base, edge: style.edge)
+        if state == "passed" && status.gold != nil && status.gold != .won { return (top: Color(hex: 0xa99cff), base: Color(hex: 0x6d5cff), edge: Color(hex: 0x4b3bd6)) }
+        if state == "passed" { return (top: Color(hex: 0xffe27a), base: Color(hex: 0xf5b400), edge: Color(hex: 0xb07800)) }
+        if node.kind == .castle { return (top: Color(hex: 0xffe27a), base: Color(hex: 0xf5a500), edge: Color(hex: 0xb06a00)) }
+        return (top: style.top, base: style.coin, edge: style.rim)
+    }
+
+    /// At least 3 to 1 on the coin: white on the colours, brown on gold. A locked stop stays faint on purpose.
+    private var ink: Color {
+        if state == "soon" || state == "locked" { return Color(hex: 0x9aa3ae) }
+        let gold = node.kind == .castle || (state == "passed" && (status.gold == nil || status.gold == .won))
+        return gold ? Color(hex: 0x633c00) : .white
     }
 
     private var symbol: String {
@@ -259,7 +289,7 @@ struct NodeButton: View {
         case .boss: "Boss · \(shortUnit(node.unit ?? "").components(separatedBy: " · ")[0])" + (status.gold.map { " · \(goldName($0))" } ?? "")
         case .tower: "World tower · \(node.worldName)"
         case .castle: "Final castle · Mock exam"
-        case .stage: "Stage \(node.number) · \(node.topicName ?? "")"
+        case .stage: "Stage \(node.number) · \(node.topicName ?? "")" + (status.skipped ? " · Skipped" : status.passed ? " · \(status.stars) of 3 stars" : "")
         }
     }
 
@@ -274,12 +304,10 @@ struct NodeButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().fill(colors.edge).offset(y: 8)
-                Circle()
-                    .fill(colors.base)
+                Coin(shape: Circle(), colors: colors, size: CGSize(width: size, height: size))
                 Image(systemName: symbol)
                     .font(.system(size: size * 0.36, weight: .bold))
-                    .foregroundStyle(state == "soon" || state == "locked" ? Color(hex: 0x9aa3ae) : .white)
+                    .foregroundStyle(ink)
             }
             .frame(width: size, height: size)
             .background {
@@ -293,7 +321,7 @@ struct NodeButton: View {
         .buttonStyle(NodePressStyle())
         .accessibilityLabel(title)
         .onAppear {
-            guard status.current || status.due else { return }
+            guard status.current || status.due, !still else { return }
             withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { glow = true }
         }
     }
@@ -308,28 +336,15 @@ struct NodePressStyle: ButtonStyle {
     }
 }
 
-/// A gentle up-and-down for the Start bubble.
+/// A gentle up-and-down for the Start bubble and the friend. Still for anyone who prefers less motion.
 struct Bob: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var up = false
 
     func body(content: Content) -> some View {
         content
             .offset(y: up ? -4 : 0)
-            .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { up = true } }
-    }
-}
-
-/// A piece of the landscape beside the path.
-struct Scenery: View {
-    let style: WorldStyle
-    let index: Int
-
-    var body: some View {
-        let piece = style.scenery[index % style.scenery.count]
-        Image(systemName: piece.symbol)
-            .font(.system(size: index % 3 == 0 ? 40 : 30))
-            .foregroundStyle(piece.color)
-            .accessibilityHidden(true)
+            .onAppear { if !still { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { up = true } } }
     }
 }
 

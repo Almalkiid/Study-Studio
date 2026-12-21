@@ -55,7 +55,9 @@ function drawing(friend: Friend, mood: Mood, url: (n: number) => string) {
             
             <path d="M100 26c44 0 66 34 66 86 0 60-22 98-66 98s-66-38-66-98c0-52 22-86 66-86z" fill={url(1)} /><path d="M36 122c-16 14-22 34-16 52 12-2 22-14 26-30zM164 122c16 14 22 34 16 52-12-2-22-14-26-30z" fill="#4a5c95" />
             <path d="M100 72c12-22 52-20 52 14 0 22-8 30-8 40 8 12 10 26 8 40-4 24-22 38-52 38s-48-14-52-38c-2-14 0-28 8-40 0-10-8-18-8-40 0-34 40-36 52-14z" fill="#fff" />
-            <path d="M92 28q2-14 12-16-2 8 4 10-6 2-6 8z" fill="#7f95c9" />{eyes(73, 127, 93)}{blush(60, 140, 115)}<path d="M88 107q12-9 24 0q-5 11-12 11t-12-11z" fill="#ffa63d" /><ellipse cx="78" cy="208" rx="17" ry="8" fill="#ffa63d" /><ellipse cx="122" cy="208" rx="17" ry="8" fill="#ffa63d" /><Scarf fill="#ff5f7a" knot="#dd4260" />
+            <path d="M92 28q2-14 12-16-2 8 4 10-6 2-6 8z" fill="#7f95c9" />{eyes(73, 127, 93)}{blush(60, 140, 115)}{mood === "think"
+                ? <><path d="M61 77q9-8 20-4M139 71q-9-7-20 1" stroke="#2a1d2e" stroke-width="4" fill="none" stroke-linecap="round" /><path d="M89 110q11-8 22 0q-11 5-22 0z" fill="#ffa63d" /><path d="M95 121q6-3 12 0" stroke="#5a3036" stroke-width="3" fill="none" stroke-linecap="round" /></>
+                : <path d="M88 107q12-9 24 0q-5 11-12 11t-12-11z" fill="#ffa63d" />}<ellipse cx="78" cy="208" rx="17" ry="8" fill="#ffa63d" /><ellipse cx="122" cy="208" rx="17" ry="8" fill="#ffa63d" /><Scarf fill="#ff5f7a" knot="#dd4260" />
         </>;
     }
 }

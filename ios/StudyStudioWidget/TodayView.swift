@@ -4,7 +4,9 @@ import WidgetKit
 /// Today's questions, study days and rest days, at each widget size.
 struct TodayView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var mode
     let day: Snapshot.Day
+    var friend = Friend.panda
 
     static let ground = Color(light: 0xefedff, dark: 0x2c2163)
 
@@ -33,15 +35,21 @@ struct TodayView: View {
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemMedium:
-            HStack(spacing: 16) {
-                counted.frame(width: 92)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(day.done >= Snapshot.goal ? "Goal reached" : day.done == 0 ? "Ready when you are" : "\(Snapshot.goal - day.done) to go")
-                        .font(.title3.weight(.bold)).foregroundStyle(Palette.text).lineLimit(2)
-                    habits
+            GeometryReader { space in
+                // The narrowest phones give up some drawing, never the words
+                let tight = space.size.width < 300
+                HStack(spacing: tight ? 8 : 10) {
+                    counted.frame(width: tight ? 72 : 86)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(day.done >= Snapshot.goal ? "Goal reached" : day.done == 0 ? "Ready when you are" : "\(Snapshot.goal - day.done) to go")
+                            .font(.title3.weight(.bold)).foregroundStyle(Palette.text).lineLimit(2)
+                        habits
+                    }
+                    .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    picture.scaledToFit().frame(width: tight ? 46 : 60)
                 }
-                Spacer(minLength: 0)
-                Image("goat-\(day.done >= Snapshot.goal ? "happy" : "smile")").resizable().scaledToFit().frame(width: 62)
+                .frame(maxHeight: .infinity)
             }
             .minimumScaleFactor(0.7)
         default:
@@ -63,12 +71,28 @@ struct TodayView: View {
         .aspectRatio(1, contentMode: .fit)
     }
 
+    /// A tinted Home Screen would fill the drawing in as one flat shape, so there it keeps its shades without colour
+    @ViewBuilder
+    private var picture: some View {
+        let image = Image(friend.picture(day.done >= Snapshot.goal ? .happy : .smile)).resizable()
+        if #available(iOS 18, *) { image.widgetAccentedRenderingMode(.desaturated) } else { image }
+    }
+
+    /// Both lines at one size: the largest that shows them whole
     private var habits: some View {
+        ViewThatFits(in: .horizontal) {
+            counts(.footnote)
+            counts(.caption)
+            counts(.caption2)
+        }
+    }
+
+    private func counts(_ font: Font) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Label(count(day.days, "study day"), systemImage: "calendar").foregroundStyle(Palette.orangeInk)
             Label(count(day.rests, "rest day"), systemImage: "moon.fill").foregroundStyle(Palette.violetInk)
         }
-        .font(.footnote.weight(.bold)).lineLimit(1)
+        .font(font.weight(.bold)).lineLimit(1).minimumScaleFactor(1)
     }
 
     /// Five arcs, as on the app's home screen
@@ -78,11 +102,12 @@ struct TodayView: View {
                 let slice = 1.0 / Double(Snapshot.goal)
                 Circle()
                     .trim(from: Double(i) * slice + 0.03, to: Double(i + 1) * slice - 0.03)
-                    .stroke(i < day.done ? on : off, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    // A tinted screen keeps only how solid a colour is, so what is left to do has to be faint there
+                    .stroke(i < day.done ? on : mode == .fullColor ? off : .primary.opacity(0.25), style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .widgetAccentable(i < day.done)
             }
             .padding(line / 2)
-            .widgetAccentable()
             inside()
         }
     }

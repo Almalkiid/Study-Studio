@@ -52,6 +52,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Assets.xcassets,
+				Core/Friend.swift,
 				Core/Snapshot.swift,
 				UI/Palette.swift,
 			);

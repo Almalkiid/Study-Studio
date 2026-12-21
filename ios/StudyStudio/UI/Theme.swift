@@ -24,37 +24,42 @@ struct WorldStyle {
     let land: String
     let base: Color
     let edge: Color
+    /// The coins: the shine, the face (dark enough for a white symbol) and the thick edge
+    let top: Color
+    let coin: Color
+    let rim: Color
     /// Small text on the ground, readable in light and dark
     let ink: Color
     let ground: Color
-    let scenery: [(symbol: String, color: Color)]
+    let sky: Color
+    let hill: Color
+    let peak: Color
+    /// The path, its lower edge and the dots along it
+    let trail: Color
+    let bank: Color
+    let dots: Color
+    let scenery: [String]
 
     static func of(_ world: Int) -> WorldStyle {
         switch world % 3 {
         case 0:
-            WorldStyle(land: "Forest", base: Color(hex: 0x3fae5a), edge: Color(hex: 0x26803d), ink: Color(light: 0x1c6b31, dark: 0x6fd884),
-                       ground: Color(light: 0xeaf8e4, dark: 0x16241a), scenery: [
-                        ("tree.fill", Color(hex: 0x2f9b45)),
-                        ("leaf.fill", Color(hex: 0x3a9f4c)),
-                        ("camera.macro", Color(hex: 0xd6342b)),
-                        ("tree.fill", Color(hex: 0x1f7535)),
-                       ])
+            WorldStyle(land: "Forest", base: Color(hex: 0x3fae5a), edge: Color(hex: 0x26803d), top: Color(hex: 0x6fd884), coin: Color(hex: 0x359c4e), rim: Color(hex: 0x206d34),
+                       ink: Color(light: 0x1c6b31, dark: 0x6fd884), ground: Color(light: 0xeaf8e4, dark: 0x16241a), sky: Color(light: 0xc4eaff, dark: 0x272b56),
+                       hill: Color(light: 0xa6dd9b, dark: 0x243d36), peak: Color(light: 0xa9cfe6, dark: 0x363856), trail: Color(light: 0xf6e3b4, dark: 0x4d4444),
+                       bank: Color(light: 0x86b874, dark: 0x153b1f), dots: Color(light: 0xfffaf0, dark: 0x696773),
+                       scenery: ["roundtree", "pine", "bush", "mushroom", "pine", "roundtree"])
         case 1:
-            WorldStyle(land: "Coast", base: Color(hex: 0x1ea8c9), edge: Color(hex: 0x137a94), ink: Color(light: 0x0d6378, dark: 0x5fd3ee),
-                       ground: Color(light: 0xe2f4f8, dark: 0x122329), scenery: [
-                        ("sailboat.fill", Color(hex: 0x9aa8b8)),
-                        ("water.waves", Color(hex: 0x5bc6e8)),
-                        ("beach.umbrella.fill", Color(hex: 0xe5484d)),
-                        ("fish.fill", Color(hex: 0xff9f1a)),
-                       ])
+            WorldStyle(land: "Coast", base: Color(hex: 0x1ea8c9), edge: Color(hex: 0x137a94), top: Color(hex: 0x5fd3ee), coin: Color(hex: 0x1a96b4), rim: Color(hex: 0x10687e),
+                       ink: Color(light: 0x0d6378, dark: 0x5fd3ee), ground: Color(light: 0xe2f4f8, dark: 0x122329), sky: Color(light: 0xc4eaff, dark: 0x272b56),
+                       hill: Color(light: 0xa5dcea, dark: 0x1c3b51), peak: Color(light: 0x9ccbe0, dark: 0x363856), trail: Color(light: 0xf6e3b4, dark: 0x4d4444),
+                       bank: Color(light: 0x86bccb, dark: 0x0a3944), dots: Color(light: 0xfffaf0, dark: 0x696773),
+                       scenery: ["palm", "rock", "lighthouse", "waves", "palm", "rock"])
         default:
-            WorldStyle(land: "Highlands", base: Color(hex: 0xf08a24), edge: Color(hex: 0xb85d10), ink: Color(light: 0x9a4a0a, dark: 0xffb862),
-                       ground: Color(light: 0xfbeedd, dark: 0x2a1e12), scenery: [
-                        ("mountain.2.fill", Color(hex: 0xc8642a)),
-                        ("sun.max.fill", Color(hex: 0xffb23d)),
-                        ("balloon.fill", Color(hex: 0xff7a3d)),
-                        ("cloud.fill", Color(hex: 0xc9d2dc)),
-                       ])
+            WorldStyle(land: "Highlands", base: Color(hex: 0xf08a24), edge: Color(hex: 0xb85d10), top: Color(hex: 0xffb862), coin: Color(hex: 0xda781c), rim: Color(hex: 0x9c4f0e),
+                       ink: Color(light: 0x9a4a0a, dark: 0xffb862), ground: Color(light: 0xfbeedd, dark: 0x2a1e12), sky: Color(light: 0xffe3c2, dark: 0x272b56),
+                       hill: Color(light: 0xf5cd9c, dark: 0x4f3429), peak: Color(light: 0xe8b98f, dark: 0x363856), trail: Color(light: 0xfff3d6, dark: 0x4d4444),
+                       bank: Color(light: 0xd9a873, dark: 0x522f0c), dots: Color(light: 0xf0c88e, dark: 0x696773),
+                       scenery: ["cactus", "mesa", "balloon", "cactus", "sun", "mesa"])
         }
     }
 }

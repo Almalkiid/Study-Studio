@@ -14,6 +14,8 @@ enum Haptics {
 /// Whichever step of play is on screen, over the map.
 struct PlayView: View {
     @Environment(AppModel.self) private var model
+    /// A new step has just come in, and does not take taps meant for the one before
+    @State private var turning = true
 
     var body: some View {
         BookReader { book in
@@ -49,6 +51,12 @@ struct PlayView: View {
             }
         }
         .animation(.spring(duration: 0.45), value: model.session?.step)
+        .allowsHitTesting(!turning)
+        .task(id: model.session?.step) {
+            turning = true
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { turning = false }
+        }
     }
 }
 
@@ -67,6 +75,7 @@ struct FeedView: View {
     /// The close button's row grows with the text size, and the cards start under it
     @State private var topHeight: CGFloat = 78
     @AppStorage(Speaker.key) private var readAloud = false
+    @State private var gate = TapGate()
 
     init(round: Round, source: String) {
         self.round = round
@@ -130,6 +139,7 @@ struct FeedView: View {
         let last = i + 1 >= cards.count
         return AnyView(
             Button {
+                guard gate.pass() else { return }
                 if last { model.ask([round]) } else { goTo(i + 1) }
             } label: {
                 Image(systemName: last ? "arrow.right" : "chevron.down")
@@ -164,7 +174,7 @@ struct FeedView: View {
     private func footer(_ i: Int) -> some View {
         if i < picks.count {
             if i + 1 < cards.count {
-                Button { goTo(i + 1) } label: {
+                Button { if gate.pass() { goTo(i + 1) } } label: {
                     Label("Next card", systemImage: "chevron.down")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.muted)
@@ -172,7 +182,7 @@ struct FeedView: View {
                 }
                 .transition(.opacity)
             } else {
-                Button { model.ask([round]) } label: {
+                Button { if gate.pass() { model.ask([round]) } } label: {
                     Label("Question time", systemImage: "arrow.right")
                 }
                 .buttonStyle(.main)
@@ -183,7 +193,7 @@ struct FeedView: View {
     }
 
     private func pick(_ i: Int, _ choice: Int) {
-        guard i == picks.count else { return }
+        guard i == picks.count, gate.pass() else { return }
         Speaker.shared.stop()
         let card = cards[i]
         if card.kind == .explain { Haptics.tap() } else if choice == card.answer { Haptics.right() } else { Haptics.wrong() }
@@ -594,6 +604,7 @@ struct CheckView: View {
     @State private var teaching = false
     @State private var investigating = false
     @State private var planning = false
+    @State private var gate = TapGate()
 
     var body: some View {
         if let q = round.question {
@@ -617,15 +628,17 @@ struct CheckView: View {
     private func content(_ q: Question) -> some View {
         let right = chosen == q.answer
         let check = {
+            guard gate.pass(), after == nil else { return }
             Speaker.shared.stop()
             if right && sure { Haptics.right() } else if !right { Haptics.wrong() } else { Haptics.tap(); Sounds.play(.right) }
             withAnimation(.spring(duration: 0.4)) { after = model.finish(round, right: right, sure: sure) }
         }
         let onward = index + 1 == count ? "Continue" : "Next question"
+        let next = { if gate.pass() { model.afterCheck(Answer(right: right, sure: sure)) } }
         let side = after == nil
             ? SideAction(symbol: "checkmark", label: "Check", enabled: chosen != nil, action: check)
-            : SideAction(symbol: "arrow.right", label: onward) { model.afterCheck(Answer(right: right, sure: sure)) }
-        return Pages(reveal: after != nil, side: side) {
+            : SideAction(symbol: "arrow.right", label: onward, action: next)
+        return Pages(reveal: after != nil, side: side, friend: after == nil ? .smile : nil) {
             HStack {
                 ModePill(text: count > 1 ? "Fix past mistakes · \(index + 1) of \(count)" : "One question")
                 Spacer()
@@ -668,7 +681,7 @@ struct CheckView: View {
                     .buttonStyle(.main)
                     .disabled(chosen == nil)
             } else {
-                Button(onward) { model.afterCheck(Answer(right: right, sure: sure)) }.buttonStyle(.main)
+                Button(onward, action: next).buttonStyle(.main)
             }
         }
     }
@@ -708,6 +721,7 @@ struct ExamView: View {
     @State private var picks: [Int] = []
     @State private var started = Date.now
     @State private var leaving = false
+    @State private var gate = TapGate()
 
     var body: some View {
         if questions.isEmpty {
@@ -730,6 +744,7 @@ struct ExamView: View {
             picks.append(chosen ?? 0)
         }
         let check = {
+            guard gate.pass(), !checked else { return }
             Speaker.shared.stop()
             if right { Haptics.right() } else { Haptics.wrong() }
             withAnimation(.spring(duration: 0.4)) {
@@ -738,6 +753,7 @@ struct ExamView: View {
             }
         }
         let next = {
+            guard gate.pass(), chosen != nil else { return }
             Speaker.shared.stop()
             if test { keep() }
             if last {
@@ -755,7 +771,7 @@ struct ExamView: View {
             ? SideAction(symbol: "checkmark", label: "Check", enabled: chosen != nil, action: check)
             : SideAction(symbol: last ? "flag.checkered" : "arrow.right", label: onward, enabled: chosen != nil, action: next)
         let name = ModePill(text: "\(node.examName) · \(index + 1) of \(questions.count)")
-        return Pages(reveal: checked, side: side) {
+        return Pages(reveal: checked, side: side, friend: checked ? nil : .smile) {
             HStack {
                 CloseButton(label: "Leave") { if answers.isEmpty { model.close() } else { leaving = true } }
                 Spacer()
@@ -813,7 +829,9 @@ struct ExamView: View {
 /// The result of a boss, tower or castle: passed or not, the score, and the topics to play again. The skip and gold
 /// tests list each missed question instead.
 struct ExamDoneView: View {
+    @State private var cheered = false
     @Environment(AppModel.self) private var model
+    @Environment(\.book) private var twoPages
     let node: MapNode
     let result: ExamResult
     let misses: [Miss]
@@ -825,11 +843,13 @@ struct ExamDoneView: View {
         let test = unitTestKind(node.id)
         let missed = test == nil ? missedTopics(result) : []
         let points = node.kind == .castle ? model.bank.flatMap { examScore($0, result.answers) } : nil
-        Pages {
+        // With nothing missed the right page would be empty, so the friend celebrates there
+        let across = twoPages && passed && misses.isEmpty && missed.isEmpty
+        Pages(friend: passed ? nil : .smile, centred: passed) {
             NightPanel {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        if passed { Celebration() } else { Spacer(minLength: 0) }
+                        if passed && !across { Celebration(seen: $cheered) } else { Spacer(minLength: 0) }
                         Bloom(total: result.answers.count, marks: result.answers.map(\.right))
                             .frame(width: 140, height: 140)
                     }
@@ -849,6 +869,7 @@ struct ExamDoneView: View {
                 }
             }
         } right: {
+            if across { Celebration(size: 210, seen: $cheered) }
             if test != nil {
                 ForEach(misses, id: \.question.id, content: miss)
             }
@@ -905,17 +926,18 @@ struct ExamDoneView: View {
 
 /// Today's goal is met.
 struct DoneView: View {
+    @State private var cheered = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let now = model.now
         let today = model.study.results.filter { dayOf($0.at) == dayOf(now) }
         let right = today.filter(\.right).count
-        Pages {
+        Pages(centred: true) {
             NightPanel {
                 VStack(spacing: 6) {
                     HStack {
-                        Celebration()
+                        Celebration(seen: $cheered)
                         Bloom(total: max(today.count, dailyGoal), marks: today.map(\.right))
                             .frame(width: 140, height: 140)
                     }
@@ -956,6 +978,7 @@ struct AgainView: View {
     @State private var line: [Question]
     @State private var index = 0
     @State private var chosen: Int?
+    @State private var gate = TapGate()
 
     init(questions: [Question]) { _line = State(initialValue: questions) }
 
@@ -963,15 +986,16 @@ struct AgainView: View {
         let q = line[index]
         let last = index + 1 == line.count
         let next = {
+            guard gate.pass() else { return }
             if last { model.finishAgain() } else {
                 withAnimation(.spring(duration: 0.4)) { index += 1; chosen = nil }
             }
         }
         // Nothing to press before an answer, so the side strip offers the way out
         let side = chosen == nil
-            ? SideAction(symbol: "forward.end.fill", label: "Skip for now") { model.finishAgain() }
+            ? SideAction(symbol: "forward.end.fill", label: "Skip for now") { if gate.pass() { model.finishAgain() } }
             : SideAction(symbol: "arrow.right", label: last ? "Continue" : "Next question", action: next)
-        Pages(reveal: chosen != nil, side: side) {
+        Pages(reveal: chosen != nil, side: side, friend: chosen == nil ? .smile : nil) {
             HStack {
                 ModePill(text: "One more look · \(index + 1) of \(line.count)")
                 Spacer()
@@ -982,6 +1006,7 @@ struct AgainView: View {
             if chosen != nil && twoPages { ExplanationCard(text: q.explanation) }
         } right: {
             QuestionOptions(question: q, chosen: chosen, checked: chosen != nil) { i in
+                guard gate.pass(), chosen == nil else { return }
                 if i == q.answer { Haptics.right() } else { Haptics.wrong() }
                 withAnimation(.spring(duration: 0.4)) {
                     chosen = i
@@ -1004,6 +1029,7 @@ struct AgainView: View {
 /// The end of a lesson or a fix: what was learned, what comes back and what is next.
 struct StepDoneView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.book) private var twoPages
     let rounds: [Round]
     let answers: [Answer]
 
@@ -1013,9 +1039,9 @@ struct StepDoneView: View {
         let passed = answers.allSatisfy { $0.right && $0.sure }
         let fixing = rounds.count > 1
         let next = model.currentStop
-        Pages {
+        Pages(centred: true) {
             VStack(spacing: 14) {
-                Guide(mood: passed ? .happy : .smile, size: 112)
+                Guide(mood: passed ? .happy : .smile, size: twoPages ? 190 : 112)
                 Text(passed ? "You climbed one step" : "Good work staying with it")
                     .font(.system(.largeTitle, design: .rounded, weight: .bold)).multilineTextAlignment(.center)
                     .foregroundStyle(Palette.text)

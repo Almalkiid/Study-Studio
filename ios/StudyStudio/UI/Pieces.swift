@@ -279,14 +279,24 @@ struct NoteView: View {
     }
 }
 
-/// The mountain goat who climbs along: an original drawing, shared with the web app.
+/// The friend chosen in Settings, who climbs along. Small sizes show the head and shoulders.
 struct Guide: View {
-    enum Mood: String { case smile, think, happy }
-    var mood = Mood.smile
+    @AppStorage(Friend.key) private var saved = Friend.panda.rawValue
+    var mood = Friend.Mood.smile
     var size: CGFloat = 72
+    /// Another friend than the chosen one, for the choice itself
+    var friend: Friend? = nil
 
     var body: some View {
-        Image("goat-\(mood.rawValue)").resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+        // The drawing is 222 wide; the close-up is the 176 around the head
+        let near = size < 70
+        let unit = size / 176
+        Image((friend ?? Friend.of(saved)).picture(mood)).resizable()
+            .frame(width: near ? 222 * unit : size, height: near ? 222 * unit : size)
+            .offset(x: near ? -23 * unit : 0, y: near ? -4 * unit : 0)
+            .frame(width: size, height: size, alignment: near ? .topLeading : .center)
+            .clipped()
+            .accessibilityHidden(true)
     }
 }
 

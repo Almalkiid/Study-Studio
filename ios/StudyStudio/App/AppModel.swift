@@ -171,7 +171,8 @@ final class AppModel {
     func share() {
         let now = nowMillis()
         Reminders.refresh(answeredToday: courses.contains { answeredToday($0.study, now) })
-        let next = snapshot(study, now)
+        var next = snapshot(study, now)
+        next.friend = Friend.of(UserDefaults.standard.string(forKey: Friend.key)).rawValue
         guard next != Snapshot.read(), let data = try? JSONEncoder().encode(next) else { return }
         UserDefaults(suiteName: Snapshot.group)?.set(data, forKey: Snapshot.key)
         WidgetCenter.shared.reloadTimelines(ofKind: Snapshot.kind)
@@ -320,6 +321,8 @@ final class AppModel {
     }
 
     func recordExam(_ node: MapNode, _ result: ExamResult, _ questions: [Question], picks: [Int]) {
+        // Once per sitting: a second tap can still arrive while the result comes in
+        guard case .exam? = session?.step else { return }
         var result = result
         if result.eventId == nil { result.eventId = newEventId() }
         let units = Dictionary((bank?.questions ?? []).map { ($0.id, $0.unit) }, uniquingKeysWith: { a, _ in a })

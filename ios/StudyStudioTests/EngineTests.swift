@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if os(macOS)
+import UserNotifications
+#endif
 #if canImport(StudyCore)
 @testable import StudyCore
 #else
@@ -11,11 +14,11 @@ import XCTest
 private let day: Millis = 86_400_000
 private let noon: Millis = {
     var c = DateComponents(); c.year = 2026; c.month = 12; c.day = 5; c.hour = 12
-    return Int(Calendar.current.date(from: c)!.timeIntervalSince1970 * 1000)
+    return Int(Calendar.study.date(from: c)!.timeIntervalSince1970 * 1000)
 }()
 private func local(_ d: Int, _ h: Int, _ m: Int) -> Millis {
     var c = DateComponents(); c.year = 2026; c.month = 12; c.day = d; c.hour = h; c.minute = m
-    return Int(Calendar.current.date(from: c)!.timeIntervalSince1970 * 1000)
+    return Int(Calendar.study.date(from: c)!.timeIntervalSince1970 * 1000)
 }
 private let first: Random = { 0 }
 
@@ -467,6 +470,97 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(Set(dates.dropFirst(2).map { paris.component(.hour, from: $0) }), [2])
     }
 
+    /// Day numbers, reminders and the widget's midnights must not depend on the calendar the device shows. This checks the calendar
+    /// of its own process; the test below runs it again on the others.
+    func testDaysOnAnyCalendar() {
+        if let wanted = ProcessInfo.processInfo.environment["WANTED_CALENDAR"] { XCTAssertEqual("\(Calendar.current.identifier)", wanted) }
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .current
+        let start = utc.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 12))!
+        XCTAssertEqual(dayOf(Int(start.timeIntervalSince1970 * 1000)), 20_808, "on \(Calendar.current.identifier)")
+        let days = (0...400).map { dayOf(Int(utc.date(byAdding: .day, value: $0, to: start)!.timeIntervalSince1970 * 1000)) }
+        XCTAssertEqual(zip(days, days.dropFirst()).filter { $1 - $0 != 1 }.count, 0, "wrong steps on \(Calendar.current.identifier)")
+        guard days.allSatisfy({ $0 >= 0 }) else { return XCTFail("a reminder text would crash") }
+        let expected = (0..<7).map { utc.date(byAdding: .day, value: $0, to: start)! + 7 * 3600 }
+        XCTAssertEqual(reminderDates(start, minutes: 19 * 60, answeredToday: false), expected)
+        XCTAssertEqual(Set(expected.map(reminderText)).count, 7)
+        for id in [Calendar.Identifier.gregorian, .islamicUmmAlQura, .japanese, .buddhist] {
+            var other = Calendar(identifier: id)
+            other.timeZone = .current
+            XCTAssertEqual(reminderDates(start, minutes: 19 * 60, answeredToday: false, other), expected, "\(id)")
+        }
+        let snap = snapshot(.empty, Int(start.timeIntervalSince1970 * 1000))
+        XCTAssertEqual(snap.days.map(\.date.year), Array(repeating: 2026, count: 8), "the widget and the app agree on the calendar")
+        XCTAssertEqual(snap.days.map(\.start), (0...7).map { utc.date(byAdding: .day, value: $0, to: start)! - 12 * 3600 })
+    }
+
+#if os(macOS)
+    /// By hand: xcrun xctest -AppleLocale ar_SA@calendar=islamic-umalqura -XCTest StudyCoreTests.DeviceTests/testDaysOnAnyCalendar .build/debug/StudyCoreTests.xctest
+    func testDaysOnOtherCalendars() throws {
+        for (locale, name) in [("en_US", "gregorian"), ("ar_SA@calendar=islamic-umalqura", "islamic-umalqura"),
+                               ("ja_JP@calendar=japanese", "japanese"), ("th_TH@calendar=buddhist", "buddhist")] {
+            let run = Process(), out = Pipe()
+            run.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            run.arguments = ["xctest", "-AppleLocale", locale, "-XCTest", "StudyCoreTests.DeviceTests/testDaysOnAnyCalendar",
+                             Bundle(for: Self.self).bundlePath]
+            run.environment = ProcessInfo.processInfo.environment.merging(["WANTED_CALENDAR": name]) { $1 }
+            run.standardOutput = out
+            run.standardError = out
+            try run.run()
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            run.waitUntilExit()
+            XCTAssertTrue(run.terminationStatus == 0 && text.contains("Executed 1 test, with 0 failures"), "\(name): \(text.suffix(900))")
+        }
+    }
+
+    /// The real trigger: set for 7 in the evening in Tokyo, it still means 7 in the evening after a flight to New York.
+    func testReminderKeepsItsHourAbroad() throws {
+        let before = getenv("TZ").map { String(cString: $0) }
+        defer { useZone(before) }
+        var tokyo = Calendar(identifier: .gregorian), york = tokyo
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        york.timeZone = TimeZone(identifier: "America/New_York")!
+        useZone("Asia/Tokyo")
+        let seven = tokyo.date(bySettingHour: 19, minute: 0, second: 0, of: .now + 3 * 86_400)!
+        let trigger = UNCalendarNotificationTrigger(dateMatching: reminderWhen(seven), repeats: false)
+        XCTAssertEqual(trigger.nextTriggerDate(), seven)
+        let kept = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: UNCalendarNotificationTrigger.self,
+            from: NSKeyedArchiver.archivedData(withRootObject: trigger, requiringSecureCoding: true)))
+        useZone("America/New_York")
+        for t in [trigger, kept] {
+            let next = try XCTUnwrap(t.nextTriggerDate())
+            XCTAssertEqual(york.dateComponents([.month, .day, .hour, .minute], from: next), tokyo.dateComponents([.month, .day, .hour, .minute], from: seven))
+        }
+    }
+#endif
+
+    func testTapGate() {
+        let start = ContinuousClock.now
+        var gate = TapGate()
+        XCTAssertTrue(gate.pass(start), "the first tap")
+        XCTAssertFalse(gate.pass(start + .milliseconds(120)), "the second half of a double tap")
+        XCTAssertFalse(gate.pass(start + .milliseconds(400)))
+        XCTAssertTrue(gate.pass(start + .milliseconds(510)), "dropped taps do not hold it longer")
+    }
+
+    /// A trip to another time zone while the app is open
+    func testDaysFollowTheTimeZone() {
+        let before = getenv("TZ").map { String(cString: $0) }
+        defer { useZone(before) }
+        let at = 1_797_811_200_000 // 21 December 2026, 00:00 UTC
+        useZone("Asia/Tokyo")
+        XCTAssertEqual(dayOf(at), 20_808)
+        useZone("America/New_York")
+        XCTAssertEqual(dayOf(at), 20_807)
+    }
+
+    func testSameSittingFromTwoDevicesCountsOnce() {
+        let sitting = ExamResult(eventId: "e1", id: "boss:u", at: noon, answers: [ExamAnswer(id: "q", topic: "t", unit: "u", right: true)])
+        let once = finishExam(.empty, sitting)
+        XCTAssertEqual(once.exams.count, 1)
+        XCTAssertEqual(mergeStudy(once, once).exams.count, 1, "the same sitting from another device")
+    }
+
     func testReminderTextsRotate() {
         XCTAssertEqual(Set((5...11).map { reminderText(date($0, 19)) }).count, 7)
     }
@@ -485,8 +579,32 @@ final class DeviceTests: XCTestCase {
         // Past the last day the counts still hold
         XCTAssertEqual(snap.day(at: date(25, 9)).days, studyDays(s, local(25, 9, 0)).days)
         XCTAssertEqual(try JSONDecoder().decode(Snapshot.self, from: JSONEncoder().encode(snap)), snap)
+        // The friend is not part of the record: the app adds it, and a snapshot from before the choice shows the red panda
+        XCTAssertNil(snap.friend)
+        let old = #"{"days":[{"date":{"year":2026,"month":12,"day":21},"done":2,"days":3,"rests":1}]}"#
+        let read = try JSONDecoder().decode(Snapshot.self, from: Data(old.utf8))
+        XCTAssertEqual(read.days[0].done, 2)
+        XCTAssertEqual(Friend.of(read.friend), .panda)
+        var chosen = snap
+        chosen.friend = Friend.fox.rawValue
+        XCTAssertEqual(Friend.of(try JSONDecoder().decode(Snapshot.self, from: JSONEncoder().encode(chosen)).friend), .fox)
         XCTAssertEqual(Snapshot.empty.rests, studyDays(.empty, noon).rests)
         XCTAssertEqual(Snapshot.goal, dailyGoal)
+    }
+
+    func testFriendChoice() {
+        XCTAssertEqual(Friend.of(nil), .panda)
+        XCTAssertEqual(Friend.of(""), .panda)
+        XCTAssertEqual(Friend.of("dragon"), .panda)
+        XCTAssertEqual(Friend.allCases.map(\.rawValue), ["panda", "kid", "fox", "penguin"], "the web app saves the same names")
+        for friend in Friend.allCases { XCTAssertEqual(Friend.of(friend.rawValue), friend) }
+        XCTAssertEqual(Friend.fox.picture(.happy), "friend-fox-happy")
+        // Each face is its own drawing
+        let assets = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StudyStudio/Assets.xcassets")
+        let faces = Friend.allCases.flatMap { f in [Friend.Mood.smile, .think, .happy].map { f.picture($0) } }
+            .compactMap { try? Data(contentsOf: assets.appendingPathComponent("\($0).imageset/\($0).svg")) }
+        XCTAssertEqual(faces.count, 12)
+        XCTAssertEqual(Set(faces).count, 12)
     }
 
     func testSpokenText() {

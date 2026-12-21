@@ -189,7 +189,7 @@ public func roundsToday(_ study: Study, _ now: Millis) -> Int {
 /// The local calendar day, as a number that goes up by one each day.
 public func dayOf(_ at: Millis) -> Int {
     let date = Date(timeIntervalSince1970: Double(at) / 1000)
-    let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    let c = Calendar.study.dateComponents([.year, .month, .day], from: date)
     return daysFromCivil(c.year!, c.month!, c.day!)
 }
 

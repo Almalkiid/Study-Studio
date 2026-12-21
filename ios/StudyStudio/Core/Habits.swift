@@ -72,7 +72,7 @@ public func studyDays(_ study: Study, _ now: Millis) -> StudyDays {
 
 /// Today and the next seven days as the widget will show them
 public func snapshot(_ study: Study, _ now: Millis) -> Snapshot {
-    let calendar = Calendar.current
+    let calendar = Calendar.study
     let today = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(now) / 1000))
     return Snapshot(days: (0...7).map { ahead in
         let date = calendar.date(byAdding: .day, value: ahead, to: today)!

@@ -217,6 +217,7 @@ struct TeachBackSheet: View {
             Row(spacing: 10) {
                 ForEach(TeachRating.allCases, id: \.self) { r in
                     Button(r.label) {
+                        guard rating == nil else { return }
                         model.record(.teach(unit: question.unit, topic: question.topic, rating: r, at: model.now, eventId: newEventId()))
                         Haptics.tap()
                         withAnimation(.snappy) { rating = r }
@@ -249,6 +250,7 @@ struct CaseSheet: View {
     @State private var second: Int?
     @State private var reason: CaseReason?
     @State private var saved = false
+    @State private var gate = TapGate()
 
     var body: some View {
         NavigationStack {
@@ -281,7 +283,7 @@ struct CaseSheet: View {
             Text(kindLine).topicLine()
             Text(item.title).font(.title2.bold())
         }
-        Decision(step: "01 · Make a decision", probe: item.opening, selected: $first)
+        Decision(step: "01 · Make a decision", probe: item.opening, selected: picking($first))
     }
 
     @ViewBuilder
@@ -289,10 +291,15 @@ struct CaseSheet: View {
         if let first {
             Decision(step: item.id == "lesson" ? "02 · Another example"
                         : first == item.opening.answer ? "02 · New conditions" : "02 · Recheck the basics",
-                     probe: item.followUp(first), selected: $second)
+                     probe: item.followUp(first), selected: picking($second))
                 .id("second")
         }
         if let first, let second { result(item.outcome(first, second)).id("result") }
+    }
+
+    /// The page moves up to the next decision, so a second tap right behind a pick must not decide that one too
+    private func picking(_ choice: Binding<Int?>) -> Binding<Int?> {
+        Binding { choice.wrappedValue } set: { if gate.pass() { choice.wrappedValue = $0 } }
     }
 
     private var kindLine: String {
@@ -327,7 +334,7 @@ struct CaseSheet: View {
                 Text("Save the outcome and your reflection to this topic. Grades and review dates stay the same.")
                     .font(.caption).foregroundStyle(Palette.muted)
                 Button("Save reflection") {
-                    guard let reason, !saved else { return }
+                    guard let reason, !saved, gate.pass() else { return }
                     model.record(.caseStudy(unit: topic.unit, topic: topic.topic, caseId: item.id, right: outcome.right,
                                             reason: reason, at: model.now, eventId: newEventId()))
                     Haptics.done()
@@ -337,6 +344,7 @@ struct CaseSheet: View {
                 .disabled(reason == nil)
             }
             Button("Replay case") {
+                guard gate.pass() else { return }
                 withAnimation(.snappy) { first = nil; second = nil; reason = nil; saved = false }
             }
             .buttonStyle(.soft)
@@ -398,6 +406,7 @@ struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var focus = Focus.balanced
     @State private var count = 3
+    @State private var gate = TapGate()
 
     var body: some View {
         NavigationStack {
@@ -420,6 +429,7 @@ struct PlanSheet: View {
                         }
                         ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                             Button {
+                                guard gate.pass() else { return }
                                 dismiss()
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                                     model.play(unit: step.topic.unit, topic: step.topic.topic)

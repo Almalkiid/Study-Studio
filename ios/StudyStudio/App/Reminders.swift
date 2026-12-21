@@ -20,13 +20,12 @@ enum Reminders {
             content.title = "Study Studio"
             content.body = reminderText(date)
             content.sound = .default
-            let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
             center.add(UNNotificationRequest(identifier: id, content: content,
-                                             trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+                                             trigger: UNCalendarNotificationTrigger(dateMatching: reminderWhen(date), repeats: false)))
         }
     }
 
-    /// Asks the first time only; after that the system keeps the answer.
+    /// Asks the first time only; after that the system keeps the answer. Only Settings calls this, never the launch.
     static func ask() async { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
 
     static func blocked() async -> Bool {

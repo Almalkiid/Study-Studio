@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// The goat jumps under falling confetti. Still for anyone who prefers less motion.
+/// The friend jumps under falling confetti. Still for anyone who prefers less motion.
 struct Celebration: View {
     @Environment(\.accessibilityReduceMotion) private var still
     var size: CGFloat = 112
+    /// Kept by the result screen, so a fold, which builds the page again, is not a new win
+    @Binding var seen: Bool
     @State private var started: Date?
     @State private var over = false
 
@@ -19,8 +21,8 @@ struct Celebration: View {
                 }
             }
             Guide(mood: .happy, size: size)
-                .keyframeAnimator(initialValue: Hop(), trigger: started) { goat, hop in
-                    goat.scaleEffect(x: hop.wide, y: hop.tall, anchor: .bottom).offset(y: hop.y)
+                .keyframeAnimator(initialValue: Hop(), trigger: started) { friend, hop in
+                    friend.scaleEffect(x: hop.wide, y: hop.tall, anchor: .bottom).offset(y: hop.y)
                 } keyframes: { _ in
                     KeyframeTrack(\.y) {
                         LinearKeyframe(0, duration: 0.15)
@@ -41,6 +43,8 @@ struct Celebration: View {
         .frame(height: size + 40)
         .accessibilityHidden(true)
         .onAppear {
+            guard !seen else { return }
+            seen = true
             Haptics.cheer()
             if !still { started = .now }
         }

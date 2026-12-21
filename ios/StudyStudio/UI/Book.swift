@@ -102,7 +102,13 @@ struct Pages<Left: View, Right: View, Actions: View>: View {
     var reveal = false
     /// The main action, shown in the side strip where there is one (the actions bar is then left out)
     var side: SideAction? = nil
+    /// On two pages, the friend sits in the empty part under a short left page
+    var friend: Friend.Mood? = nil
+    /// On two pages, a short left page sits in the middle, for results. A short right page always does.
+    var centred = false
     @Environment(\.usesSideStrip) private var usesSide
+    @State private var page: CGFloat = 0
+    @State private var used: CGFloat = 0
     @ViewBuilder var left: Left
     @ViewBuilder var right: Right
     @ViewBuilder var actions: Actions
@@ -125,9 +131,19 @@ struct Pages<Left: View, Right: View, Actions: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: spacing) { left }
                         .padding(.leading, 20).padding(.trailing, Book.gutter).padding(.vertical, 18)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { used = $0 }
                 }
                 .scrollIndicators(.hidden)
+                .modifier(ShortPage(centred: centred))
                 .frame(width: foldX)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page = $0 }
+                .overlay(alignment: .bottom) {
+                    let room = page - used
+                    if let friend, room > 130 {
+                        Guide(mood: friend, size: min(room - 20, 210)).padding(.bottom, 12)
+                            .allowsHitTesting(false).transition(.opacity)
+                    }
+                }
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: spacing) { right }
@@ -136,6 +152,7 @@ struct Pages<Left: View, Right: View, Actions: View>: View {
                     .onChange(of: reveal) { _, now in scrollToVerdict(proxy, now) }
                 }
                 .scrollIndicators(.hidden)
+                .modifier(ShortPage(centred: true))
                 .safeAreaInset(edge: .bottom) {
                     if showBar { bar.padding(.leading, Book.gutter).padding(.trailing, 20) }
                 }
@@ -180,6 +197,15 @@ struct Pages<Left: View, Right: View, Actions: View>: View {
                     .padding(.top, -24)
                     .ignoresSafeArea(edges: .bottom)
             }
+    }
+}
+
+/// A page with little on it shows that in the middle. Before iOS 18 it stays at the top.
+private struct ShortPage: ViewModifier {
+    let centred: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) { content.defaultScrollAnchor(centred ? .center : .top, for: .alignment) } else { content }
     }
 }
 
