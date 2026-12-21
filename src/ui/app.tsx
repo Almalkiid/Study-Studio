@@ -491,7 +491,7 @@ function FeedCard({ card, extra, book, topic, pick, onPick }: { card: Card; extr
             </div>
             <span class="topic-line">{topic.topic}</span>
             <h1>{card.prompt}</h1>
-            {image !== undefined && <img class="card-pic" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(image)}`} alt="" />}
+            {image !== undefined && <img class="card-pic" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(image)}`} alt={card.id.endsWith("#blank") ? "Drawing with one word missing" : ""} />}
             {!graded && <LessonLab topic={topic} card={card} />}
             <div class="grow" />
             <div class={card.choices.length === 2 ? "pair" : "options"}>
