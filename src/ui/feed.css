@@ -144,12 +144,12 @@
 .buddy.right { left: calc(50% + 40px); }
 .world-banner { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 14px; margin: 6px -2px -4px; border-radius: 22px;
     background: var(--w-edge); color: #fff; box-shadow: 0 5px 0 color-mix(in srgb, var(--w-edge) 75%, #000); }
-.world-banner .topic-line { color: rgb(255 255 255 / 80%); }
+.world-banner .topic-line { color: #fff; }
 .world-banner .glyph { background: rgb(255 255 255 / 20%); color: #fff; width: 44px; height: 44px; border-radius: 14px; }
 .world-banner .glyph svg { width: 38px; height: 38px; }
 .world-banner b { font-size: 1.1875rem; }
 .world-count { display: flex; flex-direction: column; align-items: flex-end; font-weight: 800; font-size: 0.9375rem; }
-.world-count small { display: inline-flex; align-items: center; gap: 3px; color: #fff3b0; font-size: 0.8125rem; }
+.world-count small { display: inline-flex; align-items: center; gap: 3px; color: #fff; font-size: 0.8125rem; }
 .world-count small svg { width: 14px; height: 14px; fill: currentColor; }
 .path { position: relative; display: flex; flex-direction: column-reverse; align-items: center; }
 .stop-wrap { position: relative; display: flex; flex-direction: column-reverse; align-items: center; width: 100%; }
@@ -167,19 +167,19 @@
 .stop.opened { z-index: 4; }
 
 /* A raised stop: a shaded coin on a thick edge */
-.node { --top: var(--w-top); --base: var(--w); --edge: var(--w-edge);
+.node { --top: var(--w-top); --base: color-mix(in srgb, var(--w) 60%, var(--w-edge)); --edge: color-mix(in srgb, var(--w-edge) 85%, #000);
     position: relative; width: 76px; height: 68px; padding: 0; border: 0; border-radius: 50%; background: none; color: #fff; -webkit-tap-highlight-color: transparent; }
 .node .face { position: absolute; inset: 0 0 10px; border-radius: 50%; display: grid; place-items: center;
-    background: radial-gradient(circle at 34% 22%, var(--top), var(--base) 62%); box-shadow: 0 8px 0 var(--edge), 0 15px 10px rgb(0 0 0 / 16%), inset 0 0 0 5px var(--base), inset 0 0 0 7px rgb(255 255 255 / 30%);
+    background: radial-gradient(circle at 30% 14%, var(--top), var(--base) 32%); box-shadow: 0 8px 0 var(--edge), 0 15px 10px rgb(0 0 0 / 16%), inset 0 0 0 5px var(--base), inset 0 0 0 7px rgb(255 255 255 / 30%);
     transition: transform 0.12s var(--ease), box-shadow 0.12s var(--ease); }
 .node:active .face { transform: translateY(6px); box-shadow: 0 2px 0 var(--edge); }
 .node .face::after { content: ""; position: absolute; top: 12%; left: 22%; width: 26%; height: 13%; border-radius: 50%; background: rgb(255 255 255 / 50%); transform: rotate(-16deg); }
 .node svg { width: 34px; height: 34px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .node.boss, .node.tower { width: 92px; height: 82px; }
 .node.boss svg, .node.tower svg { width: 38px; height: 38px; fill: none; stroke: currentColor; stroke-width: 2.2; }
-.node.castle { width: 108px; height: 94px; --top: #ffe27a; --base: #f5a500; --edge: #b06a00; }
+.node.castle { width: 108px; height: 94px; --top: #ffe27a; --base: #f5a500; --edge: #b06a00; color: #633c00; }
 .node.castle svg { width: 44px; height: 44px; }
-.node.passed { --top: #ffe27a; --base: #f5b400; --edge: #b07800; }
+.node.passed { --top: #ffe27a; --base: #f5b400; --edge: #b07800; color: #633c00; }
 .node.locked, .node.soon { --top: #eef0f3; --base: #d3d8df; --edge: #a9b1bc; color: #9aa3ae; }
 .node.soon { opacity: 0.6; }
 .node.current::before { content: ""; position: absolute; inset: -12px -12px -2px; border-radius: 50%; border: 6px solid color-mix(in srgb, var(--w) 28%, transparent); }
@@ -278,7 +278,7 @@
 .side-stops .stop { width: 86px; padding-top: 0; gap: 8px; }
 .stop-name { font-size: 0.8125rem; font-weight: 700; line-height: 1.2; text-align: center; color: var(--w-ink); padding: 3px 9px; border-radius: 10px; background: var(--card); }
 .node.fix, .pop.fix { --top: #6aa8ff; --base: #2f7fe0; --edge: #1c5cab; }
-.node.case, .pop.case { --top: #ffa27c; --base: #ff7a45; --edge: #c24d1d; }
+.node.case, .pop.case { --top: #ffa27c; --base: #e4602c; --edge: #c24d1d; }
 .node.fix .face, .node.case .face { border-radius: 22px; }
 .node.fix svg, .node.case svg { fill: none; stroke: currentColor; stroke-width: 2.2; }
 .pop.fix { --w: #2467bd; --w-edge: #1c4f93; }
@@ -323,7 +323,7 @@
 .friends { margin-bottom: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
 .friends button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border: 2px solid var(--edge); border-bottom-width: 5px; border-radius: 18px; background: var(--card); font-weight: 700; font-size: 0.875rem; }
 .friends button[aria-pressed="true"] { border-color: var(--violet); background: var(--violet-soft); }
-.friends button[aria-pressed="true"] span::before { content: "✓ "; }
+.friends button[aria-pressed="true"] span::before { content: "✓ "; content: "✓ " / ""; }
 .settings-card > summary { font-size: 1.0625rem; font-weight: 800; cursor: pointer; }
 .settings-card .field { flex-wrap: wrap; }
 .settings-card .field b { flex: none; }

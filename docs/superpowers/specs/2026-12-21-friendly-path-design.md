@@ -10,7 +10,7 @@
 3. **One-minute start.** Offered before the first answer of the day: a due review if there is one, else the passed topic seen longest ago, else the first two cards of the next topic. Then one question.
 4. **Fix past mistakes stop.** Before a unit's boss, when it has mistakes from an earlier day. Up to 5 questions, oldest first. A mistake closes after right and sure answers on two days (`openMistakes`). Answers are recorded like any check.
 5. **Case stop.** Before a unit's boss once a topic is passed. Uses `scenarioFor`; topics without a saved reflection come first.
-6. **Look.** Violet main colour, lavender background, rounded headings, raised buttons, amber for wrong answers, and an original mountain goat guide. No points, leagues, energy limits or guilt messages.
+6. **Look.** Violet main colour, lavender background, rounded headings, raised buttons, amber for wrong answers, and an original animal guide (first a mountain goat, now a choice of four friends). No points, leagues, energy limits or guilt messages.
 
 ## Checks
 Unit tests for every rule, the parity fixture for the iPhone, the browser journeys, and screenshots in light and dark, phone, wide and Duo.

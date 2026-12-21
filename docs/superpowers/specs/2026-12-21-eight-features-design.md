@@ -8,7 +8,7 @@
 1. **Skip test** (`skip:<unit>`). A small "Know this unit? Take the skip test" button under the unit heading, only while the unit has no work in it, also when it is locked. 5 mixed questions, 4 right to pass, nothing marked until the end, once a day. Passing marks the unit's stages and boss as passed with no stars. The lessons stay playable. Failing changes nothing: no unlocked lessons, no mistakes, no reviews.
 2. **Gold test** (`gold:<unit>`). Opens the day after the unit is passed. Same 5 questions and pass mark, nothing marked until the end, once a day. A passed boss is violet. After the gold test it is gold with a crown. Misses count as mistakes to fix.
 3. **Results of both tests** list every missed question with your answer, the best answer and the explanation. There is no "One more look" round after them.
-4. **Celebration.** The goat jumps with confetti when the day's goal is reached, a unit is passed, a unit is skipped or a unit turns gold. Still with reduced motion.
+4. **Celebration.** The chosen friend jumps with confetti when the day's goal is reached, a unit is passed, a unit is skipped or a unit turns gold. Still with reduced motion.
 5. **Read aloud.** A speaker button on every lesson card, question and explanation. A setting reads each new card by itself. Leaving the screen, answering or pressing again stops it.
 6. **Sounds.** Two soft notes for right, one low note for wrong, a short rise for a celebration. Off until turned on.
 7. **Larger text and shapes.** Text follows the device's text size, plus Standard, Large and Larger in the app on the web. Right and wrong always have a tick or cross, never colour alone, including in progress bars and result dots.

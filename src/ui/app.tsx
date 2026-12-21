@@ -470,7 +470,7 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                                             fixes={fixes.get(n.unit!) ?? []} onCase={onCase}
                                             stop={caseStop(subject, nodes, status, study, n.unit!)} />}
                                         {(!st.current || shift === 0) && <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>}
-                                        {i % 3 === 0 && !st.current && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
+                                        {i % 3 === 0 && !st.current && !(i > 0 && status.get(own[i - 1].id)!.current) && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
                                         <div class={`stop${open === n.id ? " opened" : ""}${i >= own.length - 2 ? " top" : ""}`} style={{ transform: `translateX(${shift * 48}px)`, "--shift": `${shift * 48}px` }}>
                                             {st.current && open !== n.id && <span class="start-bubble">{review ? "Review" : n.kind === "stage" ? "Start" : "Take it"}</span>}
                                             {st.current && open !== n.id && <span class={`buddy ${shift < 0 || (shift === 0 && side === "left") ? "right" : "left"}`}><Guide size={88} /></span>}

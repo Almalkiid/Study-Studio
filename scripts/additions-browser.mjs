@@ -43,6 +43,35 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
     };
     const backup = async () => JSON.parse((await save(() => page.locator(".tile-blue").click())).text);
     const headingFocus = () => page.waitForFunction(() => document.activeElement?.tagName === "H1", null, { timeout: 2000 });
+    /** The path runs through every stop, also right after the text size changes. */
+    const onPath = async () => {
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".path")].flatMap((path) => {
+            const road = path.querySelector(".road"), box = path.getBoundingClientRect(), length = road.getTotalLength();
+            const points = Array.from({ length: 1500 }, (_, i) => road.getPointAtLength(length * i / 1499));
+            return [...path.querySelectorAll(".stop-wrap > .stop > .node")].filter((n) => {
+                const r = n.getBoundingClientRect(), x = r.left + r.width / 2 - box.left, y = r.top + r.height / 2 - box.top;
+                return !points.some((p) => Math.hypot(p.x - x, p.y - y) < 4);
+            }).map((n) => n.getAttribute("aria-label"));
+        })), []);
+    };
+    /** A coin's picture stands out from the coin (3 to 1), apart from locked ones. */
+    const clearCoins = async () => assert.deepEqual(await page.evaluate(() => {
+        const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+        const light = (colour) => {
+            ctx.fillStyle = colour; ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        return [...document.querySelectorAll(".node:not(.locked, .soon)")].flatMap((node) => {
+            const probe = node.appendChild(document.createElement("i"));
+            probe.style.background = "var(--base)";
+            const [low, high] = [light(getComputedStyle(probe).backgroundColor), light(getComputedStyle(node).color)].sort((a, b) => a - b);
+            probe.remove();
+            const ratio = (high + 0.05) / (low + 0.05);
+            return ratio < 3 ? [`${node.className} ${ratio.toFixed(2)}`] : [];
+        });
+    }), []);
     /** An open card on the map is whole inside its world, and its words are easy to read. */
     const wholeCard = async (name) => {
         await page.waitForTimeout(400);
@@ -82,6 +111,8 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         await page.locator("#settings").getByText("Read cards aloud").click();
         await click(text === 130 ? "Larger" : text === 115 ? "Large" : "Standard");
         assert.equal(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 16 * text / 100);
+        await onPath();
+        await clearCoins();
         assert.equal(await page.locator(".buddy .guide").getAttribute("data-friend"), "panda", "the red panda comes first");
         await click("Fox cub");
         assert.equal(await page.locator(".buddy .guide").getAttribute("data-friend"), "fox", "the map changes at once");
@@ -97,14 +128,7 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         assert.equal(await page.locator(".time").inputValue(), "07:30", "settings stay on the device");
         assert.deepEqual([...new Set(await page.locator(".guide:not(.friends .guide)").evaluateAll((all) => all.map((g) => g.dataset.friend)))], ["fox"], "one friend everywhere");
         // The path runs through every stop
-        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".path")].flatMap((path) => {
-            const road = path.querySelector(".road"), box = path.getBoundingClientRect(), length = road.getTotalLength();
-            const points = Array.from({ length: 1500 }, (_, i) => road.getPointAtLength(length * i / 1499));
-            return [...path.querySelectorAll(".stop-wrap > .stop > .node")].filter((n) => {
-                const r = n.getBoundingClientRect(), x = r.left + r.width / 2 - box.left, y = r.top + r.height / 2 - box.top;
-                return !points.some((p) => Math.hypot(p.x - x, p.y - y) < 4);
-            }).map((n) => n.getAttribute("aria-label"));
-        })), []);
+        await onPath();
         await page.waitForFunction(() => document.fonts.check("16px 'Nunito Variable'"));
 
         // A lesson reads itself; the speaker stops it, and only a voice on this device is used
@@ -206,6 +230,7 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         await page.locator(".cheer").waitFor();
         await capture("goal");
         await click("Home");
+        await clearCoins();
         const won = page.locator(".node.boss.passed").first();
         await won.scrollIntoViewIfNeeded();
         assert.match(await won.getAttribute("aria-label"), /Gold$/);
