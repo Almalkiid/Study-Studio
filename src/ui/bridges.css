@@ -5,8 +5,8 @@
 .exchange .choices button { padding: 6px; }
 .exchange h2:not(:first-child) { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 20px; }
 .exchange-preview { background: var(--track); border-radius: 12px; padding: 0 12px; }
-.exchange-preview ol { max-height: 44vh; overflow: auto; padding-left: 24px; margin: 0; font-size: 14px; }
+.exchange-preview ol { max-height: 44vh; overflow: auto; padding-left: 24px; margin: 0; font-size: 15px; }
 .exchange-preview li { margin-bottom: 12px; }
 .exchange-preview li p { margin-top: 4px; color: var(--muted); }
-.exchange-results .plain { font-size: 14px; padding: 12px; text-align: left; font-weight: 400; }
+.exchange-results .plain { font-size: 15px; padding: 12px; text-align: left; font-weight: 400; }
 .bridge-action { font-weight: 650; margin-top: 5px; color: var(--accent-ink); }

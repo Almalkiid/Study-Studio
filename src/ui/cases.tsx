@@ -119,7 +119,7 @@ function Decision({ step, prompt, selected, onPick }: {
         <b>{prompt.prompt}</b>
         {selected === null ? <div class="case-choices">{prompt.choices.map((choice, i) =>
             <button key={i} class="plain" onClick={() => onPick(i)}>{choice}</button>)}</div>
-            : <div class={`note ${right ? "good" : "bad"}`}>
+            : <div class={`note ${right ? "good" : "try"}`}>
                 <p><b>{right ? "Correct" : "Revisit"} · {prompt.choices[selected]}</b></p>
                 {!right && <p>Key · {prompt.choices[prompt.answer]}</p>}
                 <p>{prompt.why}</p>
@@ -127,7 +127,7 @@ function Decision({ step, prompt, selected, onPick }: {
     </section>;
 }
 
-function Run({ item, topic, check, onRecord, visible = true }: Recorder & {
+export function Run({ item, topic, check, onRecord, visible = true }: Recorder & {
     item: Scenario; topic?: Topic; check?: GradedCheck; visible?: boolean;
 }) {
     const [first, pickFirst] = useState<number | null>(null);

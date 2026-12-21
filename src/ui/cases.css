@@ -7,12 +7,12 @@
 .case-decision { gap: 8px; }
 .case-decision .note { display: grid; gap: 6px; }
 .case-choices { gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
-.case-choices button { text-align: left; font-size: 14px; padding: 10px 14px; border-radius: 12px; }
+.case-choices button { text-align: left; font-size: 15px; padding: 10px 14px; border-radius: 12px; }
 .case-choices button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
 .case-clue { background: var(--accent-soft); padding: 14px; border-radius: 12px; }
 .case-ai { border-block: 1px solid var(--line); }
 .case-ai .case-stack { padding-bottom: 14px; }
-.case-preview { max-height: 15rem; overflow-y: auto; border-radius: 12px; padding: 12px; background: var(--track); font-size: 14px; }
-.case-model { display: grid; gap: 8px; padding: 14px; background: var(--track); border-radius: 14px; font-size: 14px; }
+.case-preview { max-height: 15rem; overflow-y: auto; border-radius: 12px; padding: 12px; background: var(--track); font-size: 15px; }
+.case-model { display: grid; gap: 8px; padding: 14px; background: var(--track); border-radius: 14px; font-size: 15px; }
 .case-model input { width: 100%; min-width: 0; margin: 0; height: 36px; accent-color: var(--accent); cursor: pointer; }
 .case-model output { font-weight: 600; }

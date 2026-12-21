@@ -1,6 +1,7 @@
 // Exercise one continuous course journey. No API key, microphone or network service is required.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { toQuestion } from "./friendly-browser.mjs";
 
 export async function coachingBrowser(browser, url, errors) {
     const page = await browser.newPage({ viewport: { width: 320, height: 844 }, colorScheme: "dark", reducedMotion: "reduce" });
@@ -65,8 +66,7 @@ export async function coachingBrowser(browser, url, errors) {
             await button("Got it").last().click();
             await button("Next card").last().click();
         }
-        await page.locator(".slide").last().locator(".choice").first().click();
-        await click("Question time");
+        await toQuestion(page);
         assert.equal(await page.locator(".coach").count(), 0);
         await page.locator(".option").first().click();
         await click("Unsure");
@@ -102,7 +102,9 @@ export async function coachingBrowser(browser, url, errors) {
         await capture("teach-back");
         await click("See topic links");
         assert.equal(await page.getByLabel("Focus topic").inputValue(), "0");
-        await click("Back to subject");
+        await click("Back to your lesson");
+        await click(await button("Skip for now").count() ? "Skip for now" : "Stop here for today");
+        if (await button("Stop here for today").count()) await click("Stop here for today");
         const data = await backup();
         assert.equal(calls, 2);
         assert.equal(data.study.results.length, 1);

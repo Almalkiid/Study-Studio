@@ -11,9 +11,8 @@ struct GoalRing: View {
                 let slice = 1.0 / Double(dailyGoal)
                 Circle()
                     .trim(from: Double(i) * slice + 0.025, to: Double(i + 1) * slice - 0.025)
-                    .stroke(i < done ? Palette.glowOne : Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                    .stroke(i < done ? Palette.glowOne : Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 9, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: i < done ? Palette.glowOne.opacity(0.6) : .clear, radius: 5)
             }
             HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text("\(done)").font(.system(size: 26, weight: .bold, design: .rounded))
@@ -34,9 +33,11 @@ struct Bloom: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let scale = min(size.width, size.height) / 200
             let gap = 94 / sqrt(Double(max(total, 1)))
-            let dot = min(gap, gap * 0.6 + 2) * 1.2 * scale
+            let wide = min(gap, gap * 0.6 + 2) * 1.2
+            let outer = gap * sqrt(Double(max(total, 1)) - 0.5) + wide // The outermost dot with its glow
+            let scale = min(size.width, size.height) / (outer * 2)
+            let dot = wide * scale
             let gradient = Gradient(colors: [Palette.glowOne, Palette.glowTwo])
             for i in 0..<total {
                 let far = gap * sqrt(Double(i) + 0.5) * scale
@@ -65,7 +66,7 @@ struct Bloom: View {
     }
 }
 
-/// The dark panel with a soft blue glow.
+/// The dark violet panel.
 struct NightPanel<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -73,14 +74,8 @@ struct NightPanel<Content: View>: View {
         content
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                ZStack {
-                    Palette.night
-                    RadialGradient(colors: [Palette.glowTwo.opacity(0.34), .clear], center: UnitPoint(x: 0.7, y: 0), startRadius: 0, endRadius: 320)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.09)))
+            .background(Palette.night)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .foregroundStyle(.white)
             .environment(\.colorScheme, .dark)
     }
@@ -220,7 +215,7 @@ struct Segments: View {
                             GeometryReader { g in Capsule().fill(Palette.main.opacity(0.35)).frame(width: g.size.width * 0.35) }
                         }
                     }
-                    .frame(height: 4)
+                    .frame(height: 10)
             }
         }
         .animation(.easeOut(duration: 0.3), value: done)
@@ -238,7 +233,7 @@ struct ModePill: View {
             .foregroundStyle(Palette.muted)
             .padding(.horizontal, 13).padding(.vertical, 7)
             .background(Palette.card, in: Capsule())
-            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+            .overlay(Capsule().strokeBorder(Palette.edge, lineWidth: 2))
     }
 }
 
@@ -253,7 +248,7 @@ struct CloseButton: View {
                 .foregroundStyle(Palette.text)
                 .frame(width: 40, height: 40)
                 .background(Palette.card, in: Circle())
-                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                .overlay(Circle().strokeBorder(Palette.edge, lineWidth: 2))
         }
         .accessibilityLabel(label)
     }
@@ -272,4 +267,42 @@ struct NoteView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(ok ? Palette.greenSoft : Palette.redSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
+}
+
+/// The mountain goat who climbs along: an original drawing, shared with the web app.
+struct Guide: View {
+    enum Mood: String { case smile, think, happy }
+    var mood = Mood.smile
+    var size: CGFloat = 72
+
+    var body: some View {
+        Image("goat-\(mood.rawValue)").resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+/// Days studied, rest days in hand, and the way back after a longer break.
+struct HabitView: View {
+    let days: StudyDays
+    /// On the dark panel
+    var dark = false
+
+    var body: some View {
+        VStack(alignment: dark ? .leading : .center, spacing: 6) {
+            HStack(spacing: 14) {
+                Label(count(days.days, "study day"), systemImage: "calendar")
+                    .foregroundStyle(dark ? Color(hex: 0xffb585) : Palette.orangeInk)
+                Label("\(count(days.rests, "rest day")) left", systemImage: "moon.fill")
+                    .foregroundStyle(dark ? Color(hex: 0xcfc8ff) : Palette.violetInk)
+            }
+            if let back = days.earnBack {
+                Text("Your \(back.days) days are waiting. Answer \(count(back.left, back.left < Rest.answers ? "more question" : "question")) today to bring them back.")
+                    .foregroundStyle(dark ? Color(hex: 0xffe1b8) : Palette.retryInk)
+                    .multilineTextAlignment(dark ? .leading : .center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.footnote.weight(.bold))
+    }
+
+    private func count(_ n: Int, _ one: String) -> String { "\(n) \(one)\(n == 1 ? "" : "s")" }
 }

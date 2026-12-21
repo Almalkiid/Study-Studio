@@ -12,16 +12,25 @@ struct PlayView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        BookReader { _ in
+        BookReader { book in
             ZStack {
                 Palette.bg.ignoresSafeArea()
                 switch model.session?.step {
                 case .feed(let round)?:
                     FeedView(round: round, source: model.pack?.source ?? "Book")
                         .transition(.opacity)
-                case .check(let round)?:
-                    CheckView(round: round)
+                case .check(let rounds, let index, _)?:
+                    CheckView(round: rounds[index], index: index, count: rounds.count)
+                        .id(index)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
+                case .again(let questions, _)?:
+                    AgainView(questions: questions)
+                        .transition(.opacity)
+                case .stepDone(let rounds, let answers)?:
+                    StepDoneView(rounds: rounds, answers: answers)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                case .caseStudy(let topic)?:
+                    if let item = scenarioFor(model.current?.subject ?? personalSubject, topic) { CaseSheet(item: item, topic: topic, twoPages: book) }
                 case .exam(let node, let questions)?:
                     ExamView(node: node, questions: questions)
                         .transition(.opacity)
@@ -47,7 +56,16 @@ struct FeedView: View {
     let round: Round
     let source: String
     @State private var picks: [Int] = []
-    @State private var page: String?
+    /// A missed card joins the end of the line, until it is right
+    @State private var cards: [Card]
+    /// The place in the line, as a missed card is there more than once
+    @State private var page: Int?
+
+    init(round: Round, source: String) {
+        self.round = round
+        self.source = source
+        _cards = State(initialValue: round.cards)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -68,11 +86,11 @@ struct FeedView: View {
     }
 
     private func feed(footers: Bool) -> some View {
-        let shown = Array(round.cards.prefix(picks.count + 1))
+        let shown = Array(cards.prefix(picks.count + 1))
         return ScrollView(.vertical) {
             LazyVStack(spacing: 0) {
-                ForEach(Array(shown.enumerated()), id: \.element.id) { i, card in
-                    FeedCard(card: card, source: source, topic: round.topic, pick: i < picks.count ? picks[i] : nil,
+                ForEach(Array(shown.enumerated()), id: \.offset) { i, card in
+                    FeedCard(card: card, again: i >= round.cards.count, source: source, topic: round.topic, pick: i < picks.count ? picks[i] : nil,
                              footer: footers ? AnyView(footer(i)) : AnyView(EmptyView())) { choice in
                         pick(i, choice)
                     }
@@ -80,7 +98,7 @@ struct FeedView: View {
                     .padding(.top, 76)
                     .padding(.bottom, 8)
                     .containerRelativeFrame(.vertical)
-                    .id(card.id)
+                    .id(i)
                 }
             }
             .scrollTargetLayout()
@@ -92,23 +110,23 @@ struct FeedView: View {
     }
 
     /// The card on screen, by its place in the round
-    private var visible: Int { page.flatMap { id in round.cards.firstIndex { $0.id == id } } ?? 0 }
+    private var visible: Int { page ?? 0 }
 
     /// The round button in the side strip: next card once this one is answered, then on to the question
     private var sideButton: AnyView? {
         let i = visible
         guard i < picks.count else { return nil }
-        let last = i + 1 >= round.cards.count
+        let last = i + 1 >= cards.count
         return AnyView(
             Button {
-                if last { model.go(.check(round)) } else { goTo(i + 1) }
+                if last { model.ask([round]) } else { goTo(i + 1) }
             } label: {
                 Image(systemName: last ? "arrow.right" : "chevron.down")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Palette.mainInk)
                     .frame(width: 52, height: 52)
                     .background(Palette.main, in: Circle())
-                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+                    .background(Palette.mainEdge, in: Circle().offset(y: 4))
             }
             .buttonStyle(PressStyle())
             .accessibilityLabel(last ? "Question time" : "Next card")
@@ -118,7 +136,7 @@ struct FeedView: View {
 
     private var top: some View {
         VStack(spacing: 12) {
-            Segments(count: round.cards.count, done: picks.count)
+            Segments(count: cards.count, done: picks.count)
             HStack {
                 CloseButton { model.close() }
                 Spacer()
@@ -134,7 +152,7 @@ struct FeedView: View {
     @ViewBuilder
     private func footer(_ i: Int) -> some View {
         if i < picks.count {
-            if i + 1 < round.cards.count {
+            if i + 1 < cards.count {
                 Button { goTo(i + 1) } label: {
                     Label("Next card", systemImage: "chevron.down")
                         .font(.subheadline.weight(.semibold))
@@ -143,7 +161,7 @@ struct FeedView: View {
                 }
                 .transition(.opacity)
             } else {
-                Button { model.go(.check(round)) } label: {
+                Button { model.ask([round]) } label: {
                     Label("Question time", systemImage: "arrow.right")
                 }
                 .buttonStyle(.main)
@@ -155,19 +173,22 @@ struct FeedView: View {
 
     private func pick(_ i: Int, _ choice: Int) {
         guard i == picks.count else { return }
-        let card = round.cards[i]
+        let card = cards[i]
         if card.kind == .explain { Haptics.tap() } else if choice == card.answer { Haptics.right() } else { Haptics.wrong() }
-        withAnimation(.spring(duration: 0.35)) { picks.append(choice) }
-        if i + 1 < round.cards.count {
+        withAnimation(.spring(duration: 0.35)) {
+            picks.append(choice)
+            if card.kind != .explain && choice != card.answer { cards.append(card) }
+        }
+        if i + 1 < cards.count {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
                 // Only move on by itself if the person has not already scrolled
-                if page == nil || page == card.id { goTo(i + 1) }
+                if visible == i { goTo(i + 1) }
             }
         }
     }
 
     private func goTo(_ i: Int) {
-        withAnimation(.spring(duration: 0.5)) { page = round.cards[i].id }
+        withAnimation(.spring(duration: 0.5)) { page = i }
     }
 }
 
@@ -176,6 +197,7 @@ struct FeedCard: View {
     @Environment(\.book) private var twoPages
     @Environment(\.foldX) private var foldX
     let card: Card
+    var again = false
     let source: String
     let topic: TopicPack
     let pick: Int?
@@ -208,7 +230,7 @@ struct FeedCard: View {
                 .frame(maxHeight: .infinity, alignment: .topLeading)
                 // The feed page is inset by 16 points, and half the gap sits on each side of the fold
                 .frame(width: max(foldX - 16 - Book.gutter, 200))
-                .modifier(CardFace(tint: style.tint))
+                .modifier(CardFace())
                 VStack(spacing: 12) {
                     FitOrScroll(center: true, reveal: pick) {
                         VStack(alignment: .leading, spacing: 14) {
@@ -222,7 +244,7 @@ struct FeedCard: View {
                         .padding(24)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .modifier(CardFace(tint: style.tint))
+                    .modifier(CardFace())
                     footer
                 }
                 .frame(maxWidth: .infinity)
@@ -244,7 +266,7 @@ struct FeedCard: View {
                     .padding(22)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .modifier(CardFace(tint: style.tint))
+                .modifier(CardFace())
                 footer
             }
             .frame(maxWidth: 600)
@@ -255,9 +277,9 @@ struct FeedCard: View {
     private var header: some View {
         HStack {
             Label {
-                Text(card.isBlank ? "Fill the blank" : style.label).font(.subheadline.weight(.bold))
+                Text(again ? "One more look" : card.isBlank ? "Fill the blank" : style.label).font(.subheadline.weight(.bold))
             } icon: {
-                Image(systemName: card.isBlank ? "photo.fill" : style.symbol)
+                Image(systemName: again ? "arrow.triangle.2.circlepath" : card.isBlank ? "photo.fill" : style.symbol)
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 34, height: 34)
                     .background(style.soft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -315,15 +337,16 @@ struct FeedCard: View {
     private func reveal(right: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if graded {
-                Label(right ? "Correct" : "Not quite", systemImage: right ? "checkmark.circle.fill" : "xmark.circle.fill")
+                Label(right ? "Correct" : "Not quite yet", systemImage: right ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
                     .font(.subheadline.weight(.bold))
             }
             Text(card.why).font(.body).fixedSize(horizontal: false, vertical: true)
+            if graded && !right { Text("You’ll see this again before you finish.").font(.footnote.weight(.semibold)) }
         }
-        .foregroundStyle(!graded ? Palette.text : right ? Palette.greenInk : Palette.redInk)
+        .foregroundStyle(!graded ? Palette.text : right ? Palette.greenInk : Palette.retryInk)
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(!graded ? Palette.track : right ? Palette.greenSoft : Palette.redSoft,
+        .background(!graded ? Palette.track : right ? Palette.greenSoft : Palette.retrySoft,
                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -360,21 +383,13 @@ struct FitOrScroll<Content: View>: View {
     }
 }
 
-/// The rounded, softly tinted face of a feed card.
+/// The rounded face of a feed card.
 struct CardFace: ViewModifier {
-    let tint: Color
-
     func body(content: Content) -> some View {
         content
-            .background {
-                ZStack {
-                    Palette.card
-                    RadialGradient(colors: [tint.opacity(0.16), .clear], center: .topTrailing, startRadius: 0, endRadius: 380)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(.primary.opacity(0.06)))
-            .shadow(color: .black.opacity(0.08), radius: 18, y: 8)
+            .background(Palette.card)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.edge, lineWidth: 2))
     }
 }
 
@@ -399,35 +414,19 @@ struct ChoiceButton: View {
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
             .background(fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(border, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(border, lineWidth: 2))
+            .background(border, in: RoundedRectangle(cornerRadius: 18, style: .continuous).offset(y: 3))
             .opacity(mark == .dim ? 0.5 : 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .modifier(Shake(trigger: mark == .wrong))
         .scaleEffect(mark == .right ? 1.02 : 1)
         .animation(.spring(duration: 0.35, bounce: 0.5), value: mark == .right)
     }
 
-    private var ink: Color { mark == .right ? Palette.greenInk : mark == .wrong ? Palette.redInk : Palette.text }
-    private var fill: Color { mark == .right ? Palette.greenSoft : mark == .wrong ? Palette.redSoft : chosen ? Palette.track : Palette.card }
-    private var border: Color { mark == .right ? Palette.green : mark == .wrong ? Palette.red : chosen ? Palette.main : Palette.edge }
-}
-
-/// A short side-to-side shake when an answer is wrong.
-struct Shake: ViewModifier {
-    let trigger: Bool
-    @State private var phase: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        content
-            .offset(x: sin(phase * .pi * 4) * 6 * (1 - phase))
-            .onChange(of: trigger) { _, now in
-                guard now else { return }
-                phase = 0
-                withAnimation(.linear(duration: 0.35)) { phase = 1 }
-            }
-    }
+    private var ink: Color { mark == .right ? Palette.greenInk : mark == .wrong ? Palette.retryInk : Palette.text }
+    private var fill: Color { mark == .right ? Palette.greenSoft : mark == .wrong ? Palette.retrySoft : chosen ? Palette.track : Palette.card }
+    private var border: Color { mark == .right ? Palette.green : mark == .wrong ? Palette.retry : chosen ? Palette.main : Palette.edge }
 }
 
 // MARK: Exam questions
@@ -467,18 +466,57 @@ struct QuestionOptions: View {
                         Text(text).font(.body).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(mark == .right ? Palette.greenInk : mark == .wrong ? Palette.redInk : Palette.text)
+                    .foregroundStyle(mark == .right ? Palette.greenInk : mark == .wrong ? Palette.retryInk : Palette.text)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(mark == .right ? Palette.greenSoft : mark == .wrong ? Palette.redSoft : Palette.card,
+                    .background(mark == .right ? Palette.greenSoft : mark == .wrong ? Palette.retrySoft : Palette.card,
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(mark == .right ? Palette.green : mark == .wrong ? Palette.red : chosen == i ? Palette.main : Palette.edge, lineWidth: 1.5))
+                        .strokeBorder(mark == .right ? Palette.green : mark == .wrong ? Palette.retry : chosen == i ? Palette.main : Palette.edge, lineWidth: 2))
+                    .background(mark == .right ? Palette.green : mark == .wrong ? Palette.retry : chosen == i ? Palette.main : Palette.edge,
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous).offset(y: 3))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
                 .disabled(checked)
             }
+        }
+    }
+}
+
+/// What happened, in kind words. After a miss, both answers.
+struct VerdictView: View {
+    let question: Question
+    let chosen: Int
+    let text: String
+    var after = ""
+
+    var body: some View {
+        let right = chosen == question.answer
+        HStack(alignment: right ? .center : .top, spacing: 14) {
+            Guide(mood: right ? .happy : .think, size: 58)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text).font(.system(.title3, design: .rounded, weight: .bold))
+                if !right {
+                    line("Your answer", chosen)
+                    line("Best answer", question.answer)
+                }
+                if !after.isEmpty { Text(after).font(.footnote.weight(.semibold)) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(right ? Palette.greenInk : Palette.retryInk)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(right ? Palette.greenSoft : Palette.retrySoft, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ label: String, _ i: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.caption.weight(.semibold))
+            Text("\(letter(i)). \(question.options[i])").font(.subheadline)
         }
     }
 }
@@ -489,6 +527,9 @@ struct CheckView: View {
     @Environment(\.book) private var twoPages
     @Environment(\.usesSideStrip) private var usesSide
     let round: Round
+    /// Its place in a run of past mistakes; a lesson has one question
+    var index = 0
+    var count = 1
     @State private var chosen: Int?
     @State private var sure = true
     @State private var after: Study?
@@ -521,14 +562,15 @@ struct CheckView: View {
             if right && sure { Haptics.right() } else if !right { Haptics.wrong() } else { Haptics.tap() }
             withAnimation(.spring(duration: 0.4)) { after = model.finish(round, right: right, sure: sure) }
         }
+        let onward = index + 1 == count ? "Continue" : "Next question"
         let side = after == nil
             ? SideAction(symbol: "checkmark", label: "Check", enabled: chosen != nil, action: check)
-            : SideAction(symbol: "map.fill", label: "Back to the map") { model.afterCheck() }
+            : SideAction(symbol: "arrow.right", label: onward) { model.afterCheck(Answer(right: right, sure: sure)) }
         return Pages(reveal: after != nil, side: side) {
             HStack {
-                ModePill(text: "One question")
+                ModePill(text: count > 1 ? "Fix past mistakes · \(index + 1) of \(count)" : "One question")
                 Spacer()
-                if after == nil { CloseButton { model.close() } }
+                CloseButton(label: after == nil ? "Close" : "Back to the map") { model.close() }
             }
             Text(round.topic.topic).topicLine()
             QuestionText(question: q)
@@ -540,13 +582,18 @@ struct CheckView: View {
             QuestionOptions(question: q, chosen: chosen, checked: after != nil) { chosen = $0 }
             if after == nil && usesSide { surePicker }
             if after != nil {
-                NoteView(text: verdict(q, right), ok: right)
+                VerdictView(question: q, chosen: chosen ?? 0,
+                            text: right ? (sure ? "Right!" : "Right, and it’s fine to be unsure.") : "Not quite yet",
+                            after: right ? "" : "You’ll see this again before you finish.")
                     .id("verdict")
                 if !twoPages {
                     Text(q.explanation).font(.body).foregroundStyle(Palette.text).cardStyle()
                 }
-                Text(whatNext(right)).font(.subheadline).foregroundStyle(Palette.muted).frame(maxWidth: .infinity)
-                    .multilineTextAlignment(.center)
+                // A past mistake or a one-minute question on its own is not a stage
+                if !round.cards.isEmpty {
+                    Text(whatNext(right)).font(.subheadline).foregroundStyle(Palette.muted).frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                }
                 if let after {
                     ConceptCard(progress: model.progress(round.topic, in: after), now: model.now)
                 }
@@ -566,7 +613,7 @@ struct CheckView: View {
                     .buttonStyle(.main)
                     .disabled(chosen == nil)
             } else {
-                Button("Back to the map") { model.afterCheck() }.buttonStyle(.main)
+                Button(onward) { model.afterCheck(Answer(right: right, sure: sure)) }.buttonStyle(.main)
             }
         }
     }
@@ -580,19 +627,14 @@ struct CheckView: View {
         .controlSize(.large)
     }
 
-    private func verdict(_ q: Question, _ right: Bool) -> String {
-        if right { return sure ? "Right!" : "Right, but you weren't sure." }
-        return "Not this time. You chose \(letter(chosen ?? 0)). The answer is \(letter(q.answer)): \(q.options[q.answer])"
-    }
-
     private var scenario: Scenario? { scenarioFor(model.current?.subject ?? personalSubject, round.topic) }
 
     private func whatNext(_ right: Bool) -> String {
         if right && sure { return "Stage passed. The next stop on the map is open, and this one comes back when a review is due." }
         if let after, topicState(after, round.topic, model.now) == .weak {
-            return "Marked weak. Play this stage again: each time brings a new angle and a different question."
+            return "This one needs a little more time. Each visit brings a new angle and a different question."
         }
-        return "Not passed yet. Play this stage again for another angle and a different question."
+        return "Play this stage again when you like, for another angle and a different question."
     }
 }
 
@@ -633,7 +675,7 @@ struct ExamView: View {
         }
         let next = {
             if last {
-                model.recordExam(node, ExamResult(id: node.id, at: model.now, answers: answers))
+                model.recordExam(node, ExamResult(id: node.id, at: model.now, answers: answers), questions)
             } else {
                 withAnimation(.spring(duration: 0.4)) {
                     index += 1
@@ -669,7 +711,8 @@ struct ExamView: View {
         } right: {
             QuestionOptions(question: q, chosen: chosen, checked: checked) { chosen = $0 }
             if checked {
-                NoteView(text: right ? "Right!" : "Not this time. The answer is \(letter(q.answer)).", ok: right)
+                VerdictView(question: q, chosen: chosen ?? 0, text: right ? "Right!" : "Not quite yet",
+                            after: !right && node.kind == .boss ? "You’ll see this again before the result." : "")
                     .id("verdict")
                 if !twoPages {
                     Text(q.explanation).font(.body).foregroundStyle(Palette.text).cardStyle()
@@ -766,14 +809,15 @@ struct DoneView: View {
                     Text("Today's goal").font(.subheadline).foregroundStyle(.white.opacity(0.65))
                     Text("Done").font(.system(size: 48, weight: .bold))
                     Text("Short and often beats long and rare.").font(.subheadline).foregroundStyle(.white.opacity(0.65))
+                    HabitView(days: studyDays(model.study, now), dark: true).padding(.top, 6)
                 }
                 .frame(maxWidth: .infinity)
             }
         } right: {
             HStack(spacing: 10) {
-                tile("\(today.count)", "rounds")
+                tile("\(today.count)", "questions")
                 tile("\(right)/\(today.count)", "right")
-                tile("\(streak(model.study, now))", "day streak")
+                tile("\(studyDays(model.study, now).days)", "study days")
             }
         } actions: {
             Button("Home") { model.close() }.buttonStyle(.main)
@@ -790,5 +834,128 @@ struct DoneView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// Missed questions once more, each until it is right. Practice only: the first answer is the one on record.
+struct AgainView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.book) private var twoPages
+    @State private var line: [Question]
+    @State private var index = 0
+    @State private var chosen: Int?
+
+    init(questions: [Question]) { _line = State(initialValue: questions) }
+
+    var body: some View {
+        let q = line[index]
+        let last = index + 1 == line.count
+        let next = {
+            if last { model.finishAgain() } else {
+                withAnimation(.spring(duration: 0.4)) { index += 1; chosen = nil }
+            }
+        }
+        // Nothing to press before an answer, so the side strip offers the way out
+        let side = chosen == nil
+            ? SideAction(symbol: "forward.end.fill", label: "Skip for now") { model.finishAgain() }
+            : SideAction(symbol: "arrow.right", label: last ? "Continue" : "Next question", action: next)
+        Pages(reveal: chosen != nil, side: side) {
+            HStack {
+                ModePill(text: "One more look · \(index + 1) of \(line.count)")
+                Spacer()
+                CloseButton(label: "Skip for now") { model.finishAgain() }
+            }
+            Text("Just practice. Your first answer is already saved.").font(.footnote).foregroundStyle(Palette.muted)
+            QuestionText(question: q)
+            if chosen != nil && twoPages { Text(q.explanation).font(.body).foregroundStyle(Palette.text).cardStyle() }
+        } right: {
+            QuestionOptions(question: q, chosen: chosen, checked: chosen != nil) { i in
+                if i == q.answer { Haptics.right() } else { Haptics.wrong() }
+                withAnimation(.spring(duration: 0.4)) {
+                    chosen = i
+                    if i != q.answer { line.append(q) }
+                }
+            }
+            if let chosen {
+                VerdictView(question: q, chosen: chosen, text: chosen == q.answer ? "You’ve got it now" : "Not quite yet",
+                            after: chosen == q.answer ? "" : "It comes back once more.")
+                    .id("verdict")
+                if !twoPages { Text(q.explanation).font(.body).foregroundStyle(Palette.text).cardStyle() }
+            }
+        } actions: {
+            if chosen != nil { Button(last ? "Continue" : "Next question", action: next).buttonStyle(.main) }
+        }
+        .id(index)
+    }
+}
+
+/// The end of a lesson or a fix: what was learned, what comes back and what is next.
+struct StepDoneView: View {
+    @Environment(AppModel.self) private var model
+    let rounds: [Round]
+    let answers: [Answer]
+
+    var body: some View {
+        let now = model.now
+        let right = answers.filter(\.right).count
+        let passed = answers.allSatisfy { $0.right && $0.sure }
+        let fixing = rounds.count > 1
+        let next = model.currentStop
+        Pages {
+            VStack(spacing: 14) {
+                Guide(mood: passed ? .happy : .smile, size: 112)
+                Text(passed ? "You climbed one step" : "Good work staying with it")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold)).multilineTextAlignment(.center)
+                    .foregroundStyle(Palette.text)
+                HabitView(days: studyDays(model.study, now))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        } right: {
+            VStack(spacing: 0) {
+                row(Palette.green, passed ? "Learned" : "Practised", fixing ? "\(right) of \(answers.count) right first time" : rounds[0].topic.topic)
+                Divider()
+                row(Palette.orange, "Coming back", fixing ? open : back(now))
+                if let next {
+                    Divider()
+                    row(Palette.accent, "Next", next.topicName ?? "\(next.kind.examName)\(next.unit.map { " · " + shortUnit($0) } ?? "")")
+                }
+            }
+            .cardStyle(padding: 6)
+        } actions: {
+            if next != nil {
+                Button("Keep climbing") { model.playCurrent() }.buttonStyle(.main)
+                Button("Stop here for today") { model.close() }.buttonStyle(.soft)
+            } else {
+                Button("Stop here for today") { model.close() }.buttonStyle(.main)
+            }
+        }
+        .onAppear { if passed { Haptics.right() } }
+    }
+
+    /// What is left of a run of past mistakes
+    private var open: String {
+        let left = stillOpen(model.study, rounds.compactMap { $0.question?.id })
+        return left == 0 ? "None. All cleared" : "\(left) \(left == 1 ? "question" : "questions"), on another day"
+    }
+
+    private func back(_ now: Millis) -> String {
+        let progress = model.progress(rounds[0].topic)
+        guard let at = [progress.dueAt, progress.independentAt].compactMap({ $0 }).min() else { return "Ready when you are" }
+        let days = dayOf(at) - dayOf(now)
+        return days <= 0 ? "Ready when you are" : days == 1 ? "Tomorrow" : "In \(days) days"
+    }
+
+    private func row(_ color: Color, _ label: String, _ text: String) -> some View {
+        HStack(spacing: 12) {
+            Circle().fill(color).frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.footnote).foregroundStyle(Palette.muted)
+                Text(text).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .accessibilityElement(children: .combine)
     }
 }

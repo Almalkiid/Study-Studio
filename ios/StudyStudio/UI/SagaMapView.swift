@@ -15,9 +15,10 @@ struct SagaMapView: View {
         let status = statusOf(nodes, model.study, model.now)
         let worlds = nodes.map(\.world).uniqued()
         let current = nodes.first { status[$0.id]?.current == true }
+        let fixes = model.pack.flatMap { pack in model.bank.map { fixRounds(pack, $0, model.study, model.now) } } ?? [:]
         VStack(spacing: 16) {
             ForEach(worlds.reversed(), id: \.self) { w in
-                world(w, nodes.filter { $0.world == w }, status)
+                world(w, nodes.filter { $0.world == w }, status, fixes)
             }
             if current == nil {
                 Text("You've cleared every stop that has cards. The next units' cards are on the way. Stages that glow are due for review.")
@@ -26,7 +27,8 @@ struct SagaMapView: View {
             }
         }
         .onAppear {
-            guard let current else { return }
+            // On one page, the day opens at the top, where the goal and the one-minute start are
+            guard let current, onPick != nil || model.quickStart == nil else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(current.id, anchor: .center) }
         }
         // The current stop moves when a stage is passed or progress arrives from another device
@@ -47,7 +49,7 @@ struct SagaMapView: View {
         }
     }
 
-    private func world(_ w: Int, _ own: [MapNode], _ status: [String: NodeStatus]) -> some View {
+    private func world(_ w: Int, _ own: [MapNode], _ status: [String: NodeStatus], _ fixes: [String: [Round]]) -> some View {
         let style = WorldStyle.of(w)
         let passed = own.filter { $0.playable && status[$0.id]?.passed == true }.count
         let stars = own.reduce(0) { $0 + (status[$1.id]?.stars ?? 0) }
@@ -55,21 +57,14 @@ struct SagaMapView: View {
         return VStack(spacing: 0) {
             // Climbing: the last stop of the world sits at the top, under nothing but the world above
             ForEach(indexed.reversed(), id: \.element.id) { i, n in
-                stop(n, i, w, own, status, style)
+                stop(n, i, w, own, status, fixes, style)
             }
             banner(w, own[0].worldName, passed: passed, of: own.count, stars: stars, style: style)
                 .padding(.top, 8)
         }
         .padding(.horizontal, 12).padding(.top, 20).padding(.bottom, 12)
-        .background {
-            ZStack {
-                LinearGradient(colors: [style.ground, Palette.card], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [style.base.opacity(0.22), .clear], center: .bottom, startRadius: 0, endRadius: 420)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(.primary.opacity(0.06)))
-        .shadow(color: .black.opacity(0.06), radius: 12, y: 6)
+        .background(style.ground)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     private func banner(_ w: Int, _ name: String, passed: Int, of total: Int, stars: Int, style: WorldStyle) -> some View {
@@ -96,7 +91,8 @@ struct SagaMapView: View {
     }
 
     @ViewBuilder
-    private func stop(_ n: MapNode, _ i: Int, _ w: Int, _ own: [MapNode], _ status: [String: NodeStatus], _ style: WorldStyle) -> some View {
+    private func stop(_ n: MapNode, _ i: Int, _ w: Int, _ own: [MapNode], _ status: [String: NodeStatus],
+                      _ fixes: [String: [Round]], _ style: WorldStyle) -> some View {
         let st = status[n.id] ?? NodeStatus()
         let shift = Self.shift[i % Self.shift.count]
         let sceneryLeft = shift > 0 || (shift == 0 && i % 16 < 8)
@@ -117,7 +113,7 @@ struct SagaMapView: View {
                             .foregroundStyle(style.edge)
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(.white, in: Capsule())
-                            .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                            .background(style.edge.opacity(0.35), in: Capsule().offset(y: 3))
                             .modifier(Bob())
                     }
                     NodeButton(node: n, status: st, style: style) {
@@ -137,6 +133,10 @@ struct SagaMapView: View {
             }
             .frame(minHeight: 118)
             .id(n.id)
+            if n.kind == .boss, let unit = n.unit {
+                SideStops(unit: unit, fixes: fixes[unit] ?? [],
+                          stop: caseStop(model.current?.subject ?? personalSubject, own, status, model.study, unit), ink: style.ink)
+            }
             if firstOfUnit, let unit = n.unit { areaLine(shortUnit(unit), style) }
         }
     }
@@ -153,6 +153,48 @@ struct SagaMapView: View {
     }
 }
 
+/// Optional stops before a unit's boss: old mistakes that are ready, and a case. They never block the path.
+/// Rounded squares, so they read as different from the path itself.
+struct SideStops: View {
+    @Environment(AppModel.self) private var model
+    let unit: String
+    let fixes: [Round]
+    let stop: CaseStop?
+    let ink: Color
+
+    var body: some View {
+        if !fixes.isEmpty || stop != nil {
+            HStack(alignment: .top, spacing: 30) {
+                if !fixes.isEmpty {
+                    square("arrow.triangle.2.circlepath", fixes.count == 1 ? "Fix 1 past mistake" : "Fix \(fixes.count) past mistakes",
+                           (0x2f7fe0, 0x1c5cab)) { model.ask(fixes) }
+                }
+                if let stop {
+                    square("briefcase.fill", stop.done ? "Case · Done" : "Case", (0xff7a45, 0xc24d1d)) { model.go(.caseStudy(stop.topic)) }
+                }
+            }
+            .padding(.top, 14).padding(.bottom, 22)
+        }
+    }
+
+    private func square(_ symbol: String, _ title: String, _ colors: (UInt32, UInt32), action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return VStack(spacing: 14) {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 70, height: 64)
+                    .background(Color(hex: colors.0), in: shape)
+                    .background(Color(hex: colors.1), in: shape.offset(y: 7))
+            }
+            .buttonStyle(NodePressStyle())
+            .accessibilityLabel("\(title) · \(shortUnit(unit))")
+            Text(title).font(.caption.weight(.bold)).foregroundStyle(ink).multilineTextAlignment(.center)
+                .frame(width: 96).accessibilityHidden(true)
+        }
+    }
+}
+
 /// A raised round stop that presses down when tapped.
 struct NodeButton: View {
     let node: MapNode
@@ -165,11 +207,11 @@ struct NodeButton: View {
         !node.playable ? "soon" : status.current ? "current" : status.passed ? "passed" : status.unlocked ? "open" : "locked"
     }
 
-    private var colors: (top: Color, base: Color, edge: Color) {
-        if state == "soon" || state == "locked" { return (top: Color(hex: 0xeef0f3), base: Color(hex: 0xd3d8df), edge: Color(hex: 0xa9b1bc)) }
-        if state == "passed" { return (top: Color(hex: 0xffe27a), base: Color(hex: 0xf5b400), edge: Color(hex: 0xb07800)) }
-        if node.kind == .castle { return (top: Color(hex: 0xffe27a), base: Color(hex: 0xf5a500), edge: Color(hex: 0xb06a00)) }
-        return (top: style.top, base: style.base, edge: style.edge)
+    private var colors: (base: Color, edge: Color) {
+        if state == "soon" || state == "locked" { return (base: Color(hex: 0xd3d8df), edge: Color(hex: 0xa9b1bc)) }
+        if state == "passed" { return (base: Color(hex: 0xf5b400), edge: Color(hex: 0xb07800)) }
+        if node.kind == .castle { return (base: Color(hex: 0xf5a500), edge: Color(hex: 0xb06a00)) }
+        return (base: style.base, edge: style.edge)
     }
 
     private var symbol: String {
@@ -198,12 +240,10 @@ struct NodeButton: View {
             ZStack {
                 Circle().fill(colors.edge).offset(y: 8)
                 Circle()
-                    .fill(RadialGradient(colors: [colors.top, colors.base], center: UnitPoint(x: 0.38, y: 0.28), startRadius: 0, endRadius: size * 0.62))
-                    .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 2).blendMode(.overlay))
+                    .fill(colors.base)
                 Image(systemName: symbol)
                     .font(.system(size: size * 0.36, weight: .bold))
                     .foregroundStyle(state == "soon" || state == "locked" ? Color(hex: 0x9aa3ae) : .white)
-                    .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
             }
             .frame(width: size, height: size)
             .background {
@@ -252,9 +292,7 @@ struct Scenery: View {
         let piece = style.scenery[index % style.scenery.count]
         Image(systemName: piece.symbol)
             .font(.system(size: index % 3 == 0 ? 40 : 30))
-            .foregroundStyle(LinearGradient(colors: piece.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-            .shadow(color: .black.opacity(0.12), radius: 2, y: 3)
-            .opacity(0.9)
+            .foregroundStyle(piece.color)
             .accessibilityHidden(true)
     }
 }
@@ -313,7 +351,7 @@ struct StopSheet: View {
         switch node.kind {
         case .stage:
             let concept = status.progress.map { "\n\nConcept · \($0.mastery.rawValue). \($0.reason)" } ?? ""
-            if status.progress?.state == .new || status.progress == nil { return "Guess, learn, then one exam question." }
+            if status.progress?.state == .new || status.progress == nil { return "Guess, learn, then one question." }
             return (status.due ? "Review due." : status.passed ? "Passed with \(status.stars) of 3 stars." : "Not passed yet.")
                 + concept
         case .boss: return "5 mixed questions from this unit. 4 right to pass."

@@ -33,7 +33,7 @@
 .workspace .back-subject { flex: none; }
 .workspace > h1:focus { outline: 0; }
 @media (min-width: 620px) {
-    .learning-nav button { flex-direction: row; min-height: 48px; gap: 9px; font-size: 14px; }
+    .learning-nav button { flex-direction: row; min-height: 48px; gap: 9px; font-size: 15px; }
 }
 @media (max-width: 395px) {
     .learning-nav button { font-size: 12px; }

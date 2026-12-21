@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { scenarios } from "../src/core/case-library";
 import { reasons, scenarioFor } from "../src/core/cases";
 import { buildGraph } from "../src/core/graph";
+import { answeredToday, caseStop, fixRounds, quickRound, stillOpen, studyDays } from "../src/core/habits";
 import { conceptProgress } from "../src/core/learning";
 import { buildMap, pickExam, statusOf, examAvailability } from "../src/core/map";
 import type { Pack } from "../src/core/pack";
@@ -136,6 +137,17 @@ for (let n = 0; n < 40; n++) {
     const other = randomStudy(bank, pack, n % 3 === 0);
     const otherValid = validateStudy(JSON.parse(JSON.stringify(other)))!;
     const graph = buildGraph(subject, pack, bank, study, now);
+    // Replays the same draw as nextRound, so the histories above stay as they were.
+    let draw = 0;
+    const quick = quickRound(nodes, status, bank, study, now, () => t2.numbers[draw++]);
+    const units = [...new Set(pack.topics.map((t) => t.unit))];
+    const stops = (s: Study) => units.map((u) => {
+        const stop = caseStop(subject, nodes, status, s, u);
+        return stop && { topic: stop.topic.topic, item: stop.item.id, done: stop.done };
+    });
+    // The same histories once each unit's first case has a saved reflection.
+    const reflected = { ...study, signals: [...(study.signals ?? []), ...stops(study).flatMap((stop, i): Signal[] => stop ? [{ kind: "case",
+        eventId: String(i).repeat(32), at: now, unit: units[i], topic: stop.topic, caseId: stop.item, right: true, reason: "clear" }] : [])] };
     cases.push({
         subject, course, now, raw, valid, resolved: study,
         progress: pack.topics.map((t) => progressRow(conceptProgress(study, t, now,
@@ -153,16 +165,33 @@ for (let n = 0; n < 40; n++) {
         plans: Object.fromEntries((["Balanced", "Catch up", "New topics"] as Focus[]).map((focus) =>
             [focus, planFor(subject, pack, bank, study, now, focus).map((s) => ({ unit: s.topic.unit, topic: s.topic.topic, reason: s.reason, approach: s.approach }))])),
         profile: learningProfile(study, now),
+        habits: {
+            days: studyDays(study, now),
+            fixes: units.map((u) => (fixRounds(pack, bank, study, now).get(u) ?? []).map((r) => r.question!.id)),
+            open: stillOpen(study, bank.questions.map((q) => q.id)), answered: answeredToday(study, now),
+            stops: stops(study), reflected: reflected.signals, reflectedStops: stops(reflected),
+            quick: quick && { topic: quick.topic.topic, mode: quick.mode, cards: quick.cards.map((c) => c.id), question: quick.question!.id },
+        },
         cases: pack.topics.map((t) => scenarioFor(subject, t)?.id ?? null),
         other: otherValid,
         merged: mergeStudy(valid!, otherValid),
         mergedBack: mergeStudy(otherValid, valid!),
     });
 }
+// Dense runs of study days with gaps, for the rest day and earn-back rules. Days are counted back from now.
+const runs = Array.from({ length: 200 }, () => {
+    const busy = 4 + int(6);
+    const answers: number[] = [];
+    for (let ago = 5 + int(30); ago >= 0; ago--) if (int(10) < busy) for (let n = 1 + int(4); n > 0; n--) answers.push(NOW - ago * DAY);
+    const { bank } = courses.statistics;
+    const q = bank.questions[0];
+    const results = answers.map((at) => ({ topic: q.topic, unit: q.unit, questionId: q.id, right: true, sure: true, at }));
+    return { answers, expected: studyDays({ results, shown: [], exams: [] }, NOW) };
+});
 const bad = [
     { results: [], shown: [], signals: [{ kind: "teach", eventId: "xyz", at: 1, unit: "u", topic: "t", mode: "self", rating: "clear" }] },
     { results: [{ topic: "t", questionId: "q", at: 1, right: true, sure: true, shown: ["a"] }], shown: ["b"] },
     { results: [{ topic: "t", questionId: "q", at: 1, right: true, sure: true, eventId: "ABC" }], shown: [] },
 ];
-writeFileSync(new URL("Fixtures/parity.json", tests), JSON.stringify({ cases, invalid: bad }));
+writeFileSync(new URL("Fixtures/parity.json", tests), JSON.stringify({ cases, invalid: bad, now: NOW, runs }));
 console.log("cases", cases.length);

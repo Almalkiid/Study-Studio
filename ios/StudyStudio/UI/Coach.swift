@@ -38,7 +38,7 @@ struct ConceptCard: View {
     private var tint: Color {
         switch progress.mastery {
         case .demonstrated: Palette.greenInk
-        case .needsReview: Palette.redInk
+        case .needsReview: Palette.retryInk
         default: Palette.accent
         }
     }
@@ -243,6 +243,8 @@ struct CaseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let item: Scenario
     let topic: TopicPack
+    /// Full screen on an open book: the first decision on the left page, the rest on the right
+    var twoPages = false
     @State private var first: Int?
     @State private var second: Int?
     @State private var reason: CaseReason?
@@ -250,34 +252,47 @@ struct CaseSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(kindLine).topicLine()
-                            Text(item.title).font(.title2.bold())
+            Group {
+                if twoPages {
+                    Pages { opening } right: { rest } actions: { EmptyView() }
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) { opening; rest }
+                                .padding(20)
+                                .frame(maxWidth: 640)
+                                .frame(maxWidth: .infinity)
                         }
-                        Decision(step: "01 · Make a decision", probe: item.opening, selected: $first)
-                        if let first {
-                            Decision(step: item.id == "lesson" ? "02 · Another example"
-                                        : first == item.opening.answer ? "02 · New conditions" : "02 · Recheck the basics",
-                                     probe: item.followUp(first), selected: $second)
-                                .id("second")
-                        }
-                        if let first, let second { result(item.outcome(first, second)).id("result") }
+                        .onChange(of: first) { _, v in if v != nil { withAnimation { proxy.scrollTo("second", anchor: .top) } } }
+                        .onChange(of: second) { _, v in if v != nil { withAnimation { proxy.scrollTo("result", anchor: .top) } } }
                     }
-                    .padding(20)
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
                 }
-                .onChange(of: first) { _, v in if v != nil { withAnimation { proxy.scrollTo("second", anchor: .top) } } }
-                .onChange(of: second) { _, v in if v != nil { withAnimation { proxy.scrollTo("result", anchor: .top) } } }
             }
             .background(Palette.bg)
             .navigationTitle("Investigate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+
+    @ViewBuilder
+    private var opening: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(kindLine).topicLine()
+            Text(item.title).font(.title2.bold())
+        }
+        Decision(step: "01 · Make a decision", probe: item.opening, selected: $first)
+    }
+
+    @ViewBuilder
+    private var rest: some View {
+        if let first {
+            Decision(step: item.id == "lesson" ? "02 · Another example"
+                        : first == item.opening.answer ? "02 · New conditions" : "02 · Recheck the basics",
+                     probe: item.followUp(first), selected: $second)
+                .id("second")
+        }
+        if let first, let second { result(item.outcome(first, second)).id("result") }
     }
 
     private var kindLine: String {
@@ -346,10 +361,10 @@ private struct Decision: View {
                     if !right { Text("Key · \(probe.choices[probe.answer])").font(.subheadline) }
                     Text(probe.why).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(right ? Palette.greenInk : Palette.redInk)
+                .foregroundStyle(right ? Palette.greenInk : Palette.retryInk)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(right ? Palette.greenSoft : Palette.redSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(right ? Palette.greenSoft : Palette.retrySoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
                 ForEach(Array(probe.choices.enumerated()), id: \.offset) { i, choice in
                     ChoiceButton(text: choice, mark: .none, chosen: false) {

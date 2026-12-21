@@ -173,6 +173,59 @@ final class ParityTests: XCTestCase {
         }
     }
 
+    func testHabits() {
+        for (n, c) in cases.enumerated() {
+            let (subject, bank, pack, now) = course(c)
+            let s = study(c["resolved"]), e = c["habits"]!
+            let nodes = buildMap(bank, pack, includeCastle: subject != personalSubject)
+            let status = statusOf(nodes, s, now)
+            let units = pack.topics.map(\.unit).uniqued()
+            let quick = quickRound(nodes, status, bank, s, now, tape(c["nextRound"]!["numbers"]))
+            XCTAssertEqual(quick?.topic.topic, e["quick"]?["topic"]?.string, "case \(n)")
+            XCTAssertEqual(quick?.mode.rawValue, e["quick"]?["mode"]?.string, "case \(n)")
+            XCTAssertEqual(quick?.cards.map(\.id), e["quick"]?["cards"]?.array?.map { $0.string! }, "case \(n)")
+            XCTAssertEqual(quick?.question?.id, e["quick"]?["question"]?.string, "case \(n)")
+            var reflected = s
+            reflected.signals = parseSignals(e["reflected"]!)!
+            for (history, key) in [(s, "stops"), (reflected, "reflectedStops")] {
+                for (unit, stop) in zip(units, e[key]!.array!) {
+                    let mine = caseStop(subject, nodes, status, history, unit)
+                    XCTAssertEqual(mine?.topic.topic, stop["topic"]?.string, "case \(n) \(unit)")
+                    XCTAssertEqual(mine?.item.id, stop["item"]?.string, "case \(n) \(unit)")
+                    XCTAssertEqual(mine?.done, stop["done"]?.bool, "case \(n) \(unit)")
+                }
+            }
+            // Calendar days are local, and the fixture was written in UTC.
+            guard TimeZone.current.secondsFromGMT() == 0 else { continue }
+            check(studyDays(s, now), e["days"]!, "case \(n)")
+            XCTAssertEqual(stillOpen(s, bank.questions.map(\.id)), Int(e["open"]!.number!), "case \(n)")
+            XCTAssertEqual(answeredToday(s, now), e["answered"]!.bool, "case \(n)")
+            let fixes = fixRounds(pack, bank, s, now)
+            for (unit, ids) in zip(units, e["fixes"]!.array!) {
+                XCTAssertEqual((fixes[unit] ?? []).map { $0.question!.id }, ids.array!.map { $0.string! }, "case \(n) \(unit)")
+            }
+        }
+    }
+
+    private func check(_ days: StudyDays, _ d: JSONValue, _ at: String) {
+        XCTAssertEqual(days.days, Int(d["days"]!.number!), at)
+        XCTAssertEqual(days.rests, Int(d["rests"]!.number!), at)
+        XCTAssertEqual(days.earnBack?.days, d["earnBack"]?["days"].flatMap { $0.number.map { Int($0) } }, at)
+        XCTAssertEqual(days.earnBack?.left, d["earnBack"]?["left"].flatMap { $0.number.map { Int($0) } }, at)
+    }
+
+    /// Whole days back from now, so the counts hold in any time zone without a clock change.
+    func testStudyDays() {
+        let now = millis(Self.fixture["now"])!
+        for (n, run) in Self.fixture["runs"]!.array!.enumerated() {
+            var s = Study.empty
+            s.results = run["answers"]!.array!.map {
+                CheckResult(eventId: nil, topic: "t", questionId: "q", right: true, sure: true, at: Int($0.number!))
+            }
+            check(studyDays(s, now), run["expected"]!, "run \(n)")
+        }
+    }
+
     func testMerge() {
         for (n, c) in cases.enumerated() {
             let a = study(c["valid"]), b = study(c["other"])

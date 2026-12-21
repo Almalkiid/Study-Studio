@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { toQuestion } from "./friendly-browser.mjs";
 
 const file = (obj) => ({ name: "demo.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(obj)) });
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -66,8 +67,7 @@ async function tutorAndExports(page) {
         await button(page, "Got it").last().click();
         await button(page, "Next card").last().click();
     }
-    await page.locator(".slide").last().locator(".choice").first().click();
-    await click(page, "Question time");
+    await toQuestion(page);
     await page.locator(".option").first().click();
     await click(page, "Unsure");
     await click(page, "Check");

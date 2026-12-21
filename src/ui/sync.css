@@ -1,7 +1,7 @@
 .progress-sync { display: block; padding: 0 16px; overflow-wrap: anywhere; }
 .progress-sync summary { cursor: pointer; font-weight: 650; padding: 14px 0; min-height: 44px; }
 .progress-sync summary .muted { display: block; padding-left: 19px; font-weight: 400; }
-.sync-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 16px; font-size: 14px; }
+.sync-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 16px; font-size: 15px; }
 .sync-panel .stack { font-weight: 600; }
 .sync-panel .text { font-weight: 400; min-width: 0; }
 .sync-help { background: var(--track); border-radius: 12px; padding: 0 12px; }

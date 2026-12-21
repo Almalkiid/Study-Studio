@@ -33,15 +33,15 @@ export function LearningNav({ active, onOpen }: Nav) {
     </nav>;
 }
 
-export function Workspace({ active, onOpen, onBack, focus, ...props }: Required<Nav> & {
-    focus?: TopicPack; onBack: () => void; subject: Subject; bank: Bank; pack: Pack; study: Study;
+export function Workspace({ active, onOpen, onBack, backLabel, focus, ...props }: Required<Nav> & {
+    focus?: TopicPack; onBack: () => void; backLabel: string; subject: Subject; bank: Bank; pack: Pack; study: Study;
     onPlay: (unit: string, topic: string) => void; onRecord: (s: SignalInput) => void;
 }) {
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [active]);
     return <main class="page wide workspace">
         <header class="row">
-            <button class="back-subject" onClick={onBack}><Icon name="back" /> Back to subject</button>
+            <button class="back-subject" onClick={onBack}><Icon name="back" /> {backLabel}</button>
             <span class="muted">{props.pack.subject}</span>
         </header>
         <LearningNav active={active} onOpen={onOpen} />

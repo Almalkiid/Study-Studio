@@ -1,6 +1,7 @@
 // Run after npm run build. Tests the bundled app without opening any personal files.
 import { bookPracticeBrowser } from "./book-practice-browser.mjs";
 import { coachingBrowser } from "./coaching-browser.mjs";
+import { friendlyBrowser, toQuestion } from "./friendly-browser.mjs";
 import { learningBrowser } from "./learning-browser.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -49,8 +50,7 @@ async function exercise(width, colorScheme) {
     await page.locator(".more-idea").nth(1).waitFor();
     assert.equal(new Set(await page.locator(".more-idea").allTextContents()).size, 2);
     await button("Next card").last().click();
-    await page.locator(".slide").last().locator(".choice").first().click();
-    await click("Question time");
+    await toQuestion(page);
     await page.locator(".option").first().click();
     assert(await button("Check").isDisabled(), "confidence must be explicit");
     await click("Unsure");
@@ -122,8 +122,7 @@ async function exercise(width, colorScheme) {
     await click("Start review");
     await page.locator(".choice").first().click();
     await click("Next card");
-    await page.locator(".slide").last().locator(".choice").first().click();
-    await click("Question time");
+    await toQuestion(page);
     await page.locator(".option").first().click();
     await click("Unsure");
     await page.evaluate(() => {
@@ -158,6 +157,9 @@ async function exercise(width, colorScheme) {
 }
 
 try {
+    await friendlyBrowser(browser, url, errors, 390, "light");
+    await friendlyBrowser(browser, url, errors, 320, "dark");
+    await friendlyBrowser(browser, url, errors, 1280, "light");
     await coachingBrowser(browser, url, errors);
     await bookPracticeBrowser(browser, url, errors);
     await learningBrowser(browser, url, errors);

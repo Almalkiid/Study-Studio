@@ -11,10 +11,10 @@
 .book-lesson details b { color: var(--green-ink); }
 .book-ai, .book-ai-card { display: flex; flex-direction: column; gap: 12px; }
 .book-ai h2 { margin-top: 6px; }
-.book-ai .tick { align-items: flex-start; gap: 10px; font-size: 14px; }
+.book-ai .tick { align-items: flex-start; gap: 10px; font-size: 15px; }
 .book-source { max-height: 220px; overflow-y: auto; background: var(--track); padding: 12px; border-radius: 14px; }
 .book-ai-card { background: var(--accent-soft); padding: 14px; border-radius: 14px; }
 .book-ai-card ol { margin: 0; padding-left: 22px; }
 .book-ai-card li + li { margin-top: 6px; }
 .book-ai-card b { color: var(--accent-ink); }
-.book-approved { color: var(--green-ink); font-size: 14px; display: flex; align-items: center; gap: 10px; }
+.book-approved { color: var(--green-ink); font-size: 15px; display: flex; align-items: center; gap: 10px; }

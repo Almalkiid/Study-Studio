@@ -108,7 +108,24 @@ struct HomeView: View {
     @ViewBuilder
     private func side(book: Bool) -> some View {
         header
-        GoalPanel(study: model.study)
+        GoalPanel(study: model.study, now: model.now)
+        if let quick = model.quickStart {
+            Button { model.playRound(quick) } label: {
+                HStack(spacing: 12) {
+                    Guide(size: 50)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Start with just one minute").font(.body.weight(.bold)).foregroundStyle(Palette.text)
+                        Text(quick.cards.isEmpty ? "One question on something you’ve met" : "Two cards and a question")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 8).padding(.leading, 10).padding(.trailing, 16)
+                .background(Palette.violetSoft, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(PressStyle())
+        }
         if model.current?.ready == true {
             Button { showPlan = true } label: {
                 HStack(spacing: 12) {
@@ -160,7 +177,7 @@ struct HomeView: View {
                     .accessibilityLabel("Close")
                 }
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.06), radius: 12, y: 6)
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.edge, lineWidth: 2).allowsHitTesting(false))
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             CourseSummary(course: course, bank: bank)
@@ -192,7 +209,7 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Study Studio").font(.largeTitle.bold()).foregroundStyle(Palette.text)
+            Text("Study Studio").font(.system(.largeTitle, design: .rounded, weight: .bold)).foregroundStyle(Palette.text)
             if model.courses.count > 1 {
                 Menu {
                     ForEach(model.courses) { course in
@@ -227,11 +244,7 @@ struct HomeView: View {
     }
 
     private var backdrop: some View {
-        ZStack {
-            Palette.bg
-            RadialGradient(colors: [Color(hex: 0x5a78ff, opacity: 0.13), .clear], center: UnitPoint(x: 0.8, y: 0), startRadius: 0, endRadius: 380)
-        }
-        .ignoresSafeArea()
+        Palette.bg.ignoresSafeArea()
     }
 
     private func prompt(symbol: String, title: String, text: String, button: String,
@@ -257,26 +270,26 @@ struct HomeView: View {
     }
 }
 
-/// Today's goal, streak and a ring of five arcs.
+/// Today's goal, study days and a ring of five arcs.
 struct GoalPanel: View {
     let study: Study
+    let now: Millis
 
     var body: some View {
-        let now = nowMillis()
         let today = roundsToday(study, now)
         NightPanel {
-            HStack(spacing: 16) {
-                GoalRing(done: today)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(today >= dailyGoal ? "Goal reached" : today == 0 ? "Ready when you are" : "\(dailyGoal - today) to go")
-                        .font(.title2.bold())
-                    Text("Today's goal: \(dailyGoal) stages. Pass each one to open the next.")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.65))
-                    Label("\(streak(study, now)) day streak", systemImage: "flame.fill")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(Color(hex: 0xffb26b))
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 16) {
+                    GoalRing(done: today)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(today >= dailyGoal ? "Goal reached" : today == 0 ? "Ready when you are" : "\(dailyGoal - today) to go")
+                            .font(.system(.title2, design: .rounded, weight: .bold))
+                        Text("Aim for \(dailyGoal) questions today. Reviews and fixes count too.")
+                            .font(.footnote).foregroundStyle(.white.opacity(0.65))
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                HabitView(days: studyDays(study, now), dark: true)
             }
         }
     }
@@ -325,7 +338,7 @@ struct FilesSheet: View {
                     Image(systemName: "icloud.fill")
                         .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(Color(hex: 0x0ea5e9).gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Palette.main, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                         Text(model.syncing ? "Loading…" : "Linked. Loads every time you open the app").font(.footnote).foregroundStyle(Palette.muted)
@@ -364,7 +377,7 @@ struct FilesSheet: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                     Text(hint).font(.footnote).foregroundStyle(Palette.muted)

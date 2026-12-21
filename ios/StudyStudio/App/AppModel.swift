@@ -1,10 +1,21 @@
 import Foundation
 import Observation
 
+/// One answer of this run. Kept here because answers from another device can arrive in the record at any time.
+struct Answer: Equatable {
+    var right: Bool
+    var sure: Bool
+}
+
 /// One step of play, shown full screen over the map.
 enum Step: Equatable {
     case feed(Round)
-    case check(Round)
+    /// A lesson's one question, or a run of past mistakes: where it is, and the answers so far
+    case check([Round], Int, [Answer])
+    /// Missed questions once more, then the step after them
+    indirect case again([Question], Step)
+    case stepDone([Round], [Answer])
+    case caseStudy(TopicPack)
     case exam(MapNode, [Question])
     case examDone(MapNode, ExamResult)
     case done
@@ -105,7 +116,14 @@ final class AppModel {
     var bank: Bank? { current?.bank }
     var pack: Pack? { current?.pack }
     var study: Study { current?.study ?? .empty }
-    var now: Millis { nowMillis() }
+    /// Goes up when the app comes back or the day changes, so screens left open show the right day
+    private var refreshed = 0
+    var now: Millis { _ = refreshed; return nowMillis() }
+
+    func wake() {
+        refreshed += 1
+        refreshFolder()
+    }
 
     var nodes: [MapNode] {
         guard let bank, let pack else { return [] }
@@ -214,7 +232,7 @@ final class AppModel {
     func play(_ node: MapNode) {
         guard let bank else { return }
         if node.kind == .stage, let topic = node.topic {
-            go(.feed(stageRound(topic, bank, study, now)))
+            playRound(stageRound(topic, bank, study, now))
         } else if node.kind != .stage {
             go(.exam(node, pickExam(bank, node, study)))
         }
@@ -228,10 +246,27 @@ final class AppModel {
     }
 
     func playCurrent() {
+        if let node = currentStop { play(node) } else { close() }
+    }
+
+    var currentStop: MapNode? {
         let nodes = self.nodes
         let status = statusOf(nodes, study, now)
-        if let node = nodes.first(where: { status[$0.id]?.current == true }) { play(node) } else { close() }
+        return nodes.first { status[$0.id]?.current == true }
     }
+
+    /// Offered until the first answer of the day
+    var quickStart: Round? {
+        guard let bank, !answeredToday(study, now) else { return nil }
+        let nodes = self.nodes
+        return quickRound(nodes, statusOf(nodes, study, now), bank, study, now)
+    }
+
+    func playRound(_ round: Round) {
+        if round.cards.isEmpty && round.question != nil { ask([round]) } else { go(.feed(round)) }
+    }
+
+    func ask(_ rounds: [Round]) { go(.check(rounds, 0, [])) }
 
     func go(_ step: Step) {
         if session == nil { session = Session(step: step) } else { session?.step = step }
@@ -249,17 +284,31 @@ final class AppModel {
         return next
     }
 
-    func afterCheck() {
-        if roundsToday(study, now) == dailyGoal { go(.done) } else { close() }
+    /// The next question, then any missed ones again, then the finish. The day's goal has its own screen, once.
+    func afterCheck(_ answer: Answer) {
+        guard case .check(let rounds, let index, var answers)? = session?.step else { return }
+        answers.append(answer)
+        if index + 1 < rounds.count { return go(.check(rounds, index + 1, answers)) }
+        let missed = zip(rounds, answers).compactMap { $1.right ? nil : $0.question }
+        let today = roundsToday(study, now)
+        let finish: Step = today >= dailyGoal && today - rounds.count < dailyGoal ? .done : .stepDone(rounds, answers)
+        go(missed.isEmpty ? finish : .again(missed, finish))
     }
 
-    func recordExam(_ node: MapNode, _ result: ExamResult) {
+    func finishAgain() {
+        if case .again(_, let next)? = session?.step { go(next) }
+    }
+
+    func recordExam(_ node: MapNode, _ result: ExamResult, _ questions: [Question]) {
         var result = result
         if result.eventId == nil { result.eventId = newEventId() }
         let units = Dictionary((bank?.questions ?? []).map { ($0.id, $0.unit) }, uniquingKeysWith: { a, _ in a })
         result.answers = result.answers.map { a in var a = a; if a.unit == nil { a.unit = units[a.id] }; return a }
         keep(finishExam(study, result))
-        go(.examDone(node, result))
+        // A unit review ends once each missed question has been seen again. Longer sets go straight to the result.
+        let wrong = Set(result.answers.filter { !$0.right }.map(\.id))
+        let missed = node.kind == .boss ? questions.filter { wrong.contains($0.id) } : []
+        go(missed.isEmpty ? .examDone(node, result) : .again(missed, .examDone(node, result)))
     }
 
     /// Keeps a teach-back self-rating or a case reflection. These never change grades or review dates.

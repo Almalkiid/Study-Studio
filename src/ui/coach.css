@@ -8,11 +8,11 @@
 .coach .coach-next { padding: 14px; background: var(--violet-soft); color: var(--violet-ink); border-radius: 14px; }
 .coach-next b { display: block; margin-bottom: 4px; }
 .coach-ai { border-top: 1px solid var(--edge); padding-top: 12px; }
-.coach-ai summary { padding: 8px 0; font-size: 14px; }
+.coach-ai summary { padding: 8px 0; font-size: 15px; }
 .coach-ai pre { margin: 0; padding: 12px; font-size: 13px; white-space: pre-wrap; background: var(--track); border-radius: 12px; max-height: 16em; overflow: auto; }
 .coach-review blockquote { margin: 0; padding-left: 12px; border-inline-start: 3px solid var(--violet); white-space: pre-wrap; }
 .coach-review small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 4px; }
-.coach-review dl { display: grid; margin: 0; font-size: 14px; }
+.coach-review dl { display: grid; margin: 0; font-size: 15px; }
 .coach-review dl div { padding: 10px 0; border-top: 1px solid var(--edge); }
 .coach-review dt { font-weight: 700; }
 .coach-review dd { margin: 2px 0 0; }
@@ -25,4 +25,4 @@
 .coach-diagram div + div::before, .coach-diagram div + div::after { content: ""; position: absolute; top: -22px; left: 50%; width: 2px; height: 16px; background: var(--muted); }
 .coach-diagram div + div::after { top: -13px; width: 7px; height: 7px; margin-left: -3.5px; background: transparent; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
 .coach-ratings { display: flex; gap: 6px; flex-wrap: wrap; }
-.coach-ratings .plain { flex: 1 0 80px; padding: 6px; font-size: 14px; }
+.coach-ratings .plain { flex: 1 0 80px; padding: 6px; font-size: 15px; }

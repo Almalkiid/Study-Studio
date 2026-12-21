@@ -203,13 +203,3 @@ func daysFromCivil(_ year: Int, _ month: Int, _ day: Int) -> Int {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
     return era * 146_097 + doe - 719_468
 }
-
-/// Days in a row with a finished round. Today does not break it until it is over.
-public func streak(_ study: Study, _ now: Millis) -> Int {
-    let days = Set(study.results.map { dayOf($0.at) })
-    var day = dayOf(now)
-    if !days.contains(day) { day -= 1 }
-    var count = 0
-    while days.contains(day) { count += 1; day -= 1 }
-    return count
-}
