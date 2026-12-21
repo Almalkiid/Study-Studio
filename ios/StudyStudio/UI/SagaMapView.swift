@@ -178,7 +178,7 @@ struct NodeButton: View {
         case .castle: return "crown.fill"
         case .boss: return "shield.lefthalf.filled"
         case .tower: return "building.columns.fill"
-        case .stage: return status.due ? "arrow.triangle.2.circlepath" : "star.fill"
+        case .stage: return status.due || status.needsReview ? "arrow.triangle.2.circlepath" : "star.fill"
         }
     }
 
@@ -307,13 +307,15 @@ struct StopSheet: View {
     }
 
     private var detail: String {
+        if let short = node.shortfall { return "Needs \(short.required) questions; the bank has \(short.available)." }
         if state == "soon" { return node.unit == nil ? "Opens once every unit before it has cards." : "Its cards are coming." }
         if state == "locked" { return "Locked. Pass the stop before it first." }
         switch node.kind {
         case .stage:
-            return status.due ? "Review due: keep its third star."
-                : status.passed ? "Passed with \(status.stars) of 3 stars. Play it again any time."
-                : "Guess, learn, then one exam question."
+            let concept = status.progress.map { "\n\nConcept · \($0.mastery.rawValue). \($0.reason)" } ?? ""
+            if status.progress?.state == .new || status.progress == nil { return "Guess, learn, then one exam question." }
+            return (status.due ? "Review due." : status.passed ? "Passed with \(status.stars) of 3 stars." : "Not passed yet.")
+                + concept
         case .boss: return "5 mixed questions from this unit. 4 right to pass."
         case .tower: return "Mixed questions from the whole world. 80% to pass."
         case .castle: return "100 questions weighted like the real exam. 75% to pass."

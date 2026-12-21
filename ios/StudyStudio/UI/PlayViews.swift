@@ -212,7 +212,10 @@ struct FeedCard: View {
                 VStack(spacing: 12) {
                     FitOrScroll(center: true, reveal: pick) {
                         VStack(alignment: .leading, spacing: 14) {
-                            if let drawing { CardDrawing(svg: drawing, height: drawingHeight - 24) }
+                            if let drawing {
+                                CardDrawing(svg: drawing, height: drawingHeight - 24)
+                                    .accessibilityLabel(card.isBlank ? "Drawing with one word missing" : "Drawing")
+                            }
                             choices
                             if let pick { reveal(right: pick == card.answer) }
                         }
@@ -231,7 +234,10 @@ struct FeedCard: View {
                         header
                         question
                         Spacer(minLength: 8)
-                        if let drawing { CardDrawing(svg: drawing, height: drawingHeight - 22) }
+                        if let drawing {
+                            CardDrawing(svg: drawing, height: drawingHeight - 22)
+                                .accessibilityLabel(card.isBlank ? "Drawing with one word missing" : "Drawing")
+                        }
                         choices
                         if let pick { reveal(right: pick == card.answer) }
                     }
@@ -249,9 +255,9 @@ struct FeedCard: View {
     private var header: some View {
         HStack {
             Label {
-                Text(style.label).font(.subheadline.weight(.bold))
+                Text(card.isBlank ? "Fill the blank" : style.label).font(.subheadline.weight(.bold))
             } icon: {
-                Image(systemName: style.symbol)
+                Image(systemName: card.isBlank ? "photo.fill" : style.symbol)
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 34, height: 34)
                     .background(style.soft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -486,10 +492,20 @@ struct CheckView: View {
     @State private var chosen: Int?
     @State private var sure = true
     @State private var after: Study?
+    @State private var teaching = false
+    @State private var investigating = false
+    @State private var planning = false
 
     var body: some View {
         if let q = round.question {
             content(q)
+                .sheet(isPresented: $teaching) {
+                    TeachBackSheet(question: q, right: chosen == q.answer, sure: sure, study: after ?? model.study)
+                }
+                .sheet(isPresented: $investigating) {
+                    if let item = scenario { CaseSheet(item: item, topic: round.topic) }
+                }
+                .sheet(isPresented: $planning) { PlanSheet() }
         } else {
             VStack(spacing: 16) {
                 Text("This topic has no question in your bank yet.").foregroundStyle(Palette.muted)
@@ -531,6 +547,17 @@ struct CheckView: View {
                 }
                 Text(whatNext(right)).font(.subheadline).foregroundStyle(Palette.muted).frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
+                if let after {
+                    ConceptCard(progress: model.progress(round.topic, in: after), now: model.now)
+                }
+                if (!right || !sure) && scenario != nil {
+                    CoachButton(symbol: "magnifyingglass", title: "Investigate your answer",
+                                hint: "Two quick decisions on a related case, then a reflection") { investigating = true }
+                }
+                CoachButton(symbol: "text.bubble.fill", title: "Teach it back",
+                            hint: "Explain it in your own words and compare with the source") { teaching = true }
+                CoachButton(symbol: "list.number", title: "View my plan",
+                            hint: "Your next lessons and why") { planning = true }
             }
         } actions: {
             if after == nil {
@@ -558,9 +585,11 @@ struct CheckView: View {
         return "Not this time. You chose \(letter(chosen ?? 0)). The answer is \(letter(q.answer)): \(q.options[q.answer])"
     }
 
+    private var scenario: Scenario? { scenarioFor(model.current?.subject ?? personalSubject, round.topic) }
+
     private func whatNext(_ right: Bool) -> String {
-        if right && sure { return "Stage passed. The next stop on the map is open, and this one comes back for review in 3 days." }
-        if let after, topicState(after, round.topic.topic, model.now) == .weak {
+        if right && sure { return "Stage passed. The next stop on the map is open, and this one comes back when a review is due." }
+        if let after, topicState(after, round.topic, model.now) == .weak {
             return "Marked weak. Play this stage again: each time brings a new angle and a different question."
         }
         return "Not passed yet. Play this stage again for another angle and a different question."
@@ -599,7 +628,7 @@ struct ExamView: View {
             if right { Haptics.right() } else { Haptics.wrong() }
             withAnimation(.spring(duration: 0.4)) {
                 checked = true
-                answers.append(ExamAnswer(id: q.id, topic: q.topic, right: right))
+                answers.append(ExamAnswer(id: q.id, topic: q.topic, unit: q.unit, right: right))
             }
         }
         let next = {

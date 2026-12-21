@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var importing = false
     @State private var importTarget = FileTarget.bank
     @State private var showFiles = false
+    @State private var showPlan = false
     @State private var exporting = false
     /// The stop shown on the right page, on two pages
     @State private var stop: MapNode?
@@ -73,6 +74,7 @@ struct HomeView: View {
             }
             .toolbarBackground(.hidden, for: .navigationBar)
         }
+        .sheet(isPresented: $showPlan) { PlanSheet() }
         .sheet(isPresented: $showFiles) {
             FilesSheet(onImport: open, exporting: $exporting)
                 .presentationDetents([.medium, .large])
@@ -107,6 +109,21 @@ struct HomeView: View {
     private func side(book: Bool) -> some View {
         header
         GoalPanel(study: model.study)
+        if model.current?.ready == true {
+            Button { showPlan = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "list.number").font(.title3).foregroundStyle(Palette.accent).frame(width: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("My plan").font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+                        Text(planHint).font(.caption).foregroundStyle(Palette.muted).lineLimit(2)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                }
+                .cardStyle()
+            }
+            .buttonStyle(PressStyle())
+        }
         if model.readFailed {
             NoteView(text: "Your saved progress could not be read. Nothing will be saved until you reopen the app.", ok: false)
         }
@@ -148,6 +165,15 @@ struct HomeView: View {
             }
             CourseSummary(course: course, bank: bank)
         }
+    }
+
+    /// The plan's first step, in a line
+    private var planHint: String {
+        guard let c = model.current, let bank = c.bank, let pack = c.pack,
+              let first = planFor(c.subject, pack, bank, model.study, model.now).first else {
+            return "Your next lessons, with why"
+        }
+        return "Next: \(first.approach) · \(first.topic.topic)"
     }
 
     /// The left page before a course is ready.

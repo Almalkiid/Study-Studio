@@ -31,6 +31,10 @@ struct Course: Identifiable, Equatable {
     /// Came from the linked folder
     var linked: Bool
 
+    /// One of the original Statistics and Physics courses that ship with the app
+    var builtIn: Bool { BuiltIn.isBuiltIn(id) }
+    /// Which course a progress backup belongs to: a built-in course's id, else personal study
+    var subject: String { builtIn ? id : personalSubject }
     var title: String { pack?.subject ?? bank?.name ?? id }
     var ready: Bool { bank != nil && pack != nil }
 }
@@ -74,6 +78,13 @@ final class AppModel {
         if loaded.bank != nil || loaded.pack != nil || !loaded.study.results.isEmpty || list.isEmpty {
             list.insert(Course(id: Self.local, bank: loaded.bank, pack: loaded.pack, study: loaded.study, linked: false), at: 0)
         }
+        // The original courses are always there, after your own
+        for id in BuiltIn.ids {
+            guard let built = BuiltIn.courses[id] else { continue }
+            list.append(Course(id: id, bank: built.bank, pack: built.pack, study: store(id).load().study, linked: false))
+        }
+        // Older records have only topic names: give them their units from the bank
+        for i in list.indices { if let b = list[i].bank { list[i].study = resolveUnits(list[i].study, b) } }
         courses = list
         if !courses.contains(where: { $0.id == currentID }) { currentID = courses.first?.id ?? Self.local }
         refreshFolder()
@@ -98,7 +109,7 @@ final class AppModel {
 
     var nodes: [MapNode] {
         guard let bank, let pack else { return [] }
-        return buildMap(bank, pack)
+        return buildMap(bank, pack, includeCastle: current?.subject == personalSubject)
     }
 
     func select(_ id: String) {
@@ -121,6 +132,8 @@ final class AppModel {
 
     private func keep(_ next: Study, course id: String? = nil) {
         let id = id ?? currentID
+        let bank = courses.first { $0.id == id }?.bank
+        let next = bank.map { resolveUnits(next, $0) } ?? next
         update(id) { $0.study = next }
         store(id).saveStudy(next)
         if courses.first(where: { $0.id == id })?.linked == true { folder.write(next, course: id) }
@@ -158,6 +171,11 @@ final class AppModel {
                     course.linked = true
                     if let b = c.bank, b != course.bank { course.bank = b; self.store(c.id).saveBank(b) }
                     if let p = c.pack, p != course.pack { course.pack = p; try? self.store(c.id).savePack(p) }
+                }
+                if let bank = self.courses.first(where: { $0.id == c.id })?.bank {
+                    let mine = self.courses.first { $0.id == c.id }?.study ?? .empty
+                    let resolved = resolveUnits(mine, bank)
+                    if resolved != mine { self.keep(resolved, course: c.id) }
                 }
                 if let other = c.study {
                     let mine = self.courses.first { $0.id == c.id }?.study ?? .empty
@@ -199,6 +217,13 @@ final class AppModel {
         }
     }
 
+    /// Plays a topic's stage, from the study plan
+    func play(unit: String, topic: String) {
+        if let node = nodes.first(where: { $0.kind == .stage && $0.playable && $0.unit == unit && $0.topicName == topic }) {
+            play(node)
+        }
+    }
+
     func playCurrent() {
         let nodes = self.nodes
         let status = statusOf(nodes, study, now)
@@ -215,7 +240,8 @@ final class AppModel {
     @discardableResult
     func finish(_ round: Round, right: Bool, sure: Bool) -> Study {
         guard let q = round.question else { return study }
-        let next = finishRound(study, round, CheckResult(topic: round.topic.topic, questionId: q.id, right: right, sure: sure, at: now))
+        let next = finishRound(study, round, CheckResult(eventId: newEventId(), topic: round.topic.topic, questionId: q.id,
+                                                         right: right, sure: sure, at: now))
         keep(next)
         return next
     }
@@ -225,8 +251,25 @@ final class AppModel {
     }
 
     func recordExam(_ node: MapNode, _ result: ExamResult) {
+        var result = result
+        if result.eventId == nil { result.eventId = newEventId() }
+        let units = Dictionary((bank?.questions ?? []).map { ($0.id, $0.unit) }, uniquingKeysWith: { a, _ in a })
+        result.answers = result.answers.map { a in var a = a; if a.unit == nil { a.unit = units[a.id] }; return a }
         keep(finishExam(study, result))
         go(.examDone(node, result))
+    }
+
+    /// Keeps a teach-back self-rating or a case reflection. These never change grades or review dates.
+    func record(_ signal: Signal) {
+        var next = study
+        next.signals = mergeSignals(study.signals, [signal])
+        keep(next)
+    }
+
+    /// The topic's concept progress, from its current check questions
+    func progress(_ topic: TopicPack, in study: Study? = nil) -> ConceptProgress {
+        let ids = bank.map { b in b.questions.filter { $0.unit == topic.unit && $0.topic == topic.topic }.map(\.id) }
+        return conceptProgress(study ?? self.study, topic, now, ids)
     }
 
     // MARK: Single files, for the current course
@@ -236,9 +279,10 @@ final class AppModel {
             notice = Notice(text: "That is not a Test Prep Studio question file.", ok: false)
             return
         }
-        let id = current?.linked == true ? Self.local : currentID
+        let id = current?.linked == true || current?.builtIn == true ? Self.local : currentID
         update(id) { $0.bank = b }
         store(id).saveBank(b)
+        if let mine = courses.first(where: { $0.id == id })?.study { keep(mine, course: id) }
         select(id)
         notice = Notice(text: "Opened \(b.name): \(b.questions.count) questions.", ok: true)
     }
@@ -248,7 +292,7 @@ final class AppModel {
         case .problem(let problem):
             notice = Notice(text: problem, ok: false)
         case .pack(let p):
-            let id = current?.linked == true ? Self.local : currentID
+            let id = current?.linked == true || current?.builtIn == true ? Self.local : currentID
             let opened = "Opened \(p.subject): \(p.topics.count) topics."
             update(id) { $0.pack = p }
             select(id)
@@ -262,8 +306,10 @@ final class AppModel {
     }
 
     func restore(_ data: Data) {
-        guard let backup = readProgressFile(data) else {
-            notice = Notice(text: "That is not a Study Studio backup.", ok: false)
+        guard let backup = readProgressFile(data, subject: current?.subject ?? personalSubject) else {
+            notice = Notice(text: isAnyBackup(data)
+                ? "That backup belongs to another course. Switch to it first."
+                : "That is not a Study Studio backup.", ok: false)
             return
         }
         let merged = mergeStudy(study, backup)
@@ -272,5 +318,10 @@ final class AppModel {
         notice = Notice(text: "Restored into \(current?.title ?? "this course"): \(added) \(added == 1 ? "answer" : "answers") added.", ok: true)
     }
 
-    func backup() -> Data { progressFile(study, now) }
+    func backup() -> Data { progressFile(study, now, subject: current?.subject ?? personalSubject) }
+
+    /// A Study Studio backup of any course
+    private func isAnyBackup(_ data: Data) -> Bool {
+        (try? JSONDecoder().decode(JSONValue.self, from: data))?["format"]?.string == "study-studio-progress"
+    }
 }
