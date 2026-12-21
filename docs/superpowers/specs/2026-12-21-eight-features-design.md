@@ -20,3 +20,9 @@ One "Settings" card or sheet with Reminder, Sounds, Read cards aloud, and Text s
 
 ## Checks
 Unit tests for both tests, the parity fixture (`unitTests`) for the iPhone, browser journeys, and screenshots in light and dark, phone, wide and Duo, at normal and large text.
+
+## Addition: a richer look and a choice of friend
+
+- Four original friends: red panda (`panda`, the default), baby goat (`kid`), fox cub (`fox`) and penguin chick (`penguin`). The choice is `friend` in the device's settings, never in the study record. The chosen friend appears everywhere: beside the current stop, the one-minute start, verdicts, results, celebrations and the iPhone widget.
+- The shaded scenery and coins from 0.5.0 return. A path joins the real positions of the stops, over hills, with sky and mountains at the top of each world. Words that sit on the path have a plain background.
+- Drawings: `src/ui/guide.tsx`, `src/ui/scenery.tsx` and `src/ui/trail.tsx`. The iPhone draws the same shapes and drops its symbol icons.

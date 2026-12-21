@@ -82,6 +82,9 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         await page.locator("#settings").getByText("Read cards aloud").click();
         await click(text === 130 ? "Larger" : text === 115 ? "Large" : "Standard");
         assert.equal(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 16 * text / 100);
+        assert.equal(await page.locator(".buddy .guide").getAttribute("data-friend"), "panda", "the red panda comes first");
+        await click("Fox cub");
+        assert.equal(await page.locator(".buddy .guide").getAttribute("data-friend"), "fox", "the map changes at once");
         await page.locator(".time").fill("07:30");
         const event = await save(() => click("Add to my calendar"));
         assert.match(event.name, /\.ics$/);
@@ -92,6 +95,16 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         await page.locator(".statistics").click();
         await click("Settings");
         assert.equal(await page.locator(".time").inputValue(), "07:30", "settings stay on the device");
+        assert.deepEqual([...new Set(await page.locator(".guide:not(.friends .guide)").evaluateAll((all) => all.map((g) => g.dataset.friend)))], ["fox"], "one friend everywhere");
+        // The path runs through every stop
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".path")].flatMap((path) => {
+            const road = path.querySelector(".road"), box = path.getBoundingClientRect(), length = road.getTotalLength();
+            const points = Array.from({ length: 1500 }, (_, i) => road.getPointAtLength(length * i / 1499));
+            return [...path.querySelectorAll(".stop-wrap > .stop > .node")].filter((n) => {
+                const r = n.getBoundingClientRect(), x = r.left + r.width / 2 - box.left, y = r.top + r.height / 2 - box.top;
+                return !points.some((p) => Math.hypot(p.x - x, p.y - y) < 4);
+            }).map((n) => n.getAttribute("aria-label"));
+        })), []);
         await page.waitForFunction(() => document.fonts.check("16px 'Nunito Variable'"));
 
         // A lesson reads itself; the speaker stops it, and only a voice on this device is used

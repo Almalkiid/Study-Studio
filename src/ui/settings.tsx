@@ -1,19 +1,21 @@
 import { useState } from "preact/hooks";
 
+import { FRIENDS, Guide, type Friend } from "./guide";
 import { chime } from "./sounds";
 import { Choices, saveFile } from "./parts";
 import { useVoice } from "./speech";
 
 /** Choices for this device only. They are never part of the study record. */
-export interface Settings { sounds: boolean; read: boolean; text: 100 | 115 | 130; reminder: string }
+export interface Settings { sounds: boolean; read: boolean; text: 100 | 115 | 130; reminder: string; friend: Friend }
 const KEY = "study-studio:settings";
-const DEFAULTS: Settings = { sounds: false, read: false, text: 100, reminder: "19:00" };
+const DEFAULTS: Settings = { sounds: false, read: false, text: 100, reminder: "19:00", friend: "panda" };
 
 function load(): Settings {
     try {
         const s = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
         return { sounds: s.sounds === true, read: s.read === true, text: s.text === 115 || s.text === 130 ? s.text : 100,
-            reminder: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.reminder ?? "") ? s.reminder! : DEFAULTS.reminder };
+            reminder: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.reminder ?? "") ? s.reminder! : DEFAULTS.reminder,
+            friend: s.friend && ["panda", "kid", "fox", "penguin"].includes(s.friend) ? s.friend : DEFAULTS.friend };
     } catch {
         return DEFAULTS;
     }
@@ -24,10 +26,15 @@ export let settings = load();
 const applyText = () => { document.documentElement.style.fontSize = settings.text === 100 ? "" : `${settings.text}%`; };
 applyText();
 
+const listeners = new Set<() => void>();
+/** Call back after every change. Returns the way to stop. */
+export function onSettings(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
+
 function change(patch: Partial<Settings>) {
     settings = { ...settings, ...patch };
     applyText();
     try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* A private window keeps them until it closes */ }
+    for (const listener of listeners) listener();
 }
 
 /** A daily event that repeats at the same local time. The fixed UID lets a calendar replace the old time. */
@@ -49,6 +56,12 @@ export function SettingsCard() {
     return (
         <details class="card settings-card" id="settings">
             <summary>Settings</summary>
+            <div class="stack" role="group" aria-label="Choose your friend" style={{ gap: "8px" }}>
+                <b>Choose your friend</b>
+                <div class="friends">{FRIENDS.map(([id, name]) => (
+                    <button key={id} aria-pressed={now.friend === id} onClick={() => set({ friend: id })}><Guide friend={id} size={84} mood={now.friend === id ? "happy" : "smile"} /><span>{name}</span></button>
+                ))}</div>
+            </div>
             <Choices label="Text size" value={now.text} options={[[100, "Standard"], [115, "Large"], [130, "Larger"]]} onPick={(text) => set({ text })} />
             <label class="tick"><input type="checkbox" checked={now.sounds} onChange={(e) => {
                 set({ sounds: e.currentTarget.checked });

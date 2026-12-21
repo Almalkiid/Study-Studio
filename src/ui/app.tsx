@@ -32,6 +32,7 @@ import { exportProgress, Library, SaveNotice, useShelf } from "./library";
 import { Lab } from "./labs";
 import { Bloom, FileButton, Icon, IconButton, saveFile } from "./parts";
 import { Scenery } from "./scenery";
+import { Land, Trail } from "./trail";
 
 const letter = (i: number) => "ABCDEFGH"[i];
 
@@ -351,7 +352,6 @@ const Tile = ({ icon, title, hint }: { icon: "book" | "save" | "restore"; title:
     </>
 );
 
-const WORLD_ICON = "M3 20h18M5 20V9l4-3 4 3v11M13 20v-7l3-2 3 2v7M8 12h2M8 16h2";
 const TOWER = "M6 21V9h12v12M4 9h16M7 9V5h2v2h2V5h2v2h2V5h2v4M10 21v-4a2 2 0 0 1 4 0v4";
 const CROWN = "M3 8l4 4 5-7 5 7 4-4-2 11H5zM5 21h14";
 const STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z";
@@ -437,8 +437,9 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                 let lastUnit: string | null = null;
                 return (
                     <section class={`world world-${w % 3}`} key={w}>
+                        <Land />
                         <header class="world-banner">
-                            <span class="glyph"><Glyph d={WORLD_ICON} /></span>
+                            <span class="glyph" aria-hidden="true"><Scenery world={w} index={0} /></span>
                             <div class="stack" style={{ gap: "2px", flex: 1 }}>
                                 <span class="topic-line">World {w + 1} · {WORLD_LAND[w % 3]}</span>
                                 <b>{own[0].worldName}</b>
@@ -446,6 +447,7 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                             <span class="world-count">{passed}/{own.length}<small><Glyph d={STAR} />{stars}</small></span>
                         </header>
                         <div class="path">
+                            <Trail last={w === worlds.at(-1)} />
                             {own.map((n, i) => {
                                 const st = status.get(n.id)!;
                                 const area = n.unit !== null && n.unit !== lastUnit;
@@ -467,10 +469,11 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                                         {n.kind === "boss" && <SideStops unit={n.unit!} open={open} setOpen={setOpen} onFix={onFix}
                                             fixes={fixes.get(n.unit!) ?? []} onCase={onCase}
                                             stop={caseStop(subject, nodes, status, study, n.unit!)} />}
-                                        <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>
-                                        {i % 3 === 0 && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
+                                        {(!st.current || shift === 0) && <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>}
+                                        {i % 3 === 0 && !st.current && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
                                         <div class={`stop${open === n.id ? " opened" : ""}${i >= own.length - 2 ? " top" : ""}`} style={{ transform: `translateX(${shift * 48}px)`, "--shift": `${shift * 48}px` }}>
                                             {st.current && open !== n.id && <span class="start-bubble">{review ? "Review" : n.kind === "stage" ? "Start" : "Take it"}</span>}
+                                            {st.current && open !== n.id && <span class={`buddy ${shift < 0 || (shift === 0 && side === "left") ? "right" : "left"}`}><Guide size={88} /></span>}
                                             {st.gold === "ready" && open !== n.id && <span class="start-bubble">Gold test</span>}
                                             <button class={`node ${n.kind} ${state}${review ? " due" : ""}`} aria-label={review ? `${title} · ${reason(n)}` : st.gold ? `${title} · ${GOLD_NAME[st.gold]}` : title} aria-expanded={open === n.id}
                                                 onClick={() => setOpen(open === n.id ? null : n.id)}>
