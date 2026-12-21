@@ -189,19 +189,20 @@ struct CourseSummary: View {
     let bank: Bank
 
     var body: some View {
-        let nodes = course.pack.map { buildMap(bank, $0) } ?? []
+        let nodes = course.pack.map { buildMap(bank, $0, includeCastle: course.subject == personalSubject) } ?? []
         let status = statusOf(nodes, course.study, nowMillis())
         let stages = nodes.filter { $0.kind == .stage }
         let passed = stages.filter { status[$0.id]?.passed == true }.count
         let stars = stages.reduce(0) { $0 + (status[$1.id]?.stars ?? 0) }
-        let due = stages.filter { status[$0.id]?.due == true }.count
+        // Scheduled reviews and topics being relearned after a miss
+        let due = stages.filter { status[$0.id]?.due == true || status[$0.id]?.needsReview == true }.count
         let right = course.study.results.filter(\.right).count
         VStack(alignment: .leading, spacing: 14) {
             Text("Your course").font(.headline)
             HStack(spacing: 10) {
                 stat("\(passed)/\(stages.count)", "stages passed")
                 stat("\(stars)", "stars")
-                stat("\(due)", "reviews due")
+                stat("\(due)", "to review")
             }
             ProgressView(value: Double(passed), total: Double(max(stages.count, 1)))
                 .tint(Palette.green)
