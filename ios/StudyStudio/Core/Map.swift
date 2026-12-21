@@ -34,6 +34,15 @@ public struct MapNode: Hashable, Identifiable, Sendable {
     /// A stage's check questions. Only these are eligible for scheduled reviews.
     public var checkIds: [String]?
 
+    /// What a sitting is called
+    public var examName: String {
+        switch unitTestKind(id) {
+        case .skip: "Skip test"
+        case .gold: "Gold test"
+        case nil: kind.examName
+        }
+    }
+
     public static func == (a: MapNode, b: MapNode) -> Bool {
         a.id == b.id && a.playable == b.playable && a.topic == b.topic && a.number == b.number && a.world == b.world
     }
@@ -53,6 +62,12 @@ public struct NodeStatus: Hashable, Sendable {
     public var unlocked = false
     /// The next stop to play
     public var current = false
+    /// A stage passed only by its unit's skip test, so its lesson was never taken
+    public var skipped = false
+    /// For a passed boss: its gold test is won, ready to take, or opens on a later day
+    public var gold: Gold?
+
+    public enum Gold: String, Sendable { case won, ready, later }
 }
 
 public struct ExamRule: Sendable {
@@ -122,7 +137,7 @@ public func buildMap(_ bank: Bank, _ pack: Pack, includeCastle: Bool = true) -> 
 
 /// The size and pass mark of a boss, tower or castle. Without the bank a tower counts as full size: both pass at 80%.
 func rule(_ id: String, _ bank: Bank?) -> ExamRule {
-    if id.hasPrefix("boss:") { return Exams.boss }
+    if id.hasPrefix("boss:") || unitTestKind(id) != nil { return Exams.boss }
     if id == "castle" { return Exams.castle }
     let section = String(id.dropFirst("tower:".count))
     let units = bank.map { b in Set(b.questions.filter { $0.section == section }.map(\.unit)).count } ?? 3
@@ -138,6 +153,43 @@ public func examPasses(_ result: ExamResult) -> Bool {
     return share >= rule(result.id, nil).pass - 1e-9
 }
 
+/// Two more sittings of a unit's questions, marked only at the end: one skips its lessons, one turns a passed boss gold.
+public enum UnitTest: String, Sendable { case skip, gold }
+
+public func unitTestKind(_ id: String) -> UnitTest? { isSkipTest(id) ? .skip : id.hasPrefix("gold:") ? .gold : nil }
+
+public func unitTest(_ kind: UnitTest, _ boss: MapNode) -> MapNode {
+    var test = boss
+    test.id = "\(kind.rawValue):\(boss.unit ?? "")"
+    return test
+}
+
+/// Units passed with a skip test
+func skippedUnits(_ study: Study) -> Set<String> {
+    Set(study.exams.filter { isSkipTest($0.id) && examPasses($0) }.map { String($0.id.dropFirst("skip:".count)) })
+}
+
+private func satToday(_ study: Study, _ id: String, _ now: Millis) -> Bool {
+    study.exams.contains { $0.id == id && dayOf($0.at) == dayOf(now) }
+}
+
+/// The skip test for a unit with no work in it yet, once a day.
+public func skipTest(_ nodes: [MapNode], _ status: [String: NodeStatus], _ study: Study, _ unit: String, _ now: Millis) -> MapNode? {
+    guard let boss = nodes.first(where: { $0.kind == .boss && $0.unit == unit }), boss.playable, status[boss.id]?.passed != true,
+          nodes.allSatisfy({ $0.kind != .stage || $0.unit != unit || (status[$0.id]?.progress?.state ?? .new) == .new })
+    else { return nil }
+    let test = unitTest(.skip, boss)
+    return satToday(study, test.id, now) ? nil : test
+}
+
+/// The gold test opens the day after the unit is passed, because remembering later is the point. Once a day.
+private func goldState(_ boss: MapNode, _ sittings: [ExamResult], _ study: Study, _ now: Millis) -> NodeStatus.Gold? {
+    guard boss.playable, let passedOn = sittings.map({ dayOf($0.at) }).min() else { return nil }
+    let id = unitTest(.gold, boss).id
+    if study.exams.contains(where: { $0.id == id && examPasses($0) }) { return .won }
+    return dayOf(now) > passedOn && !satToday(study, id, now) ? .ready : .later
+}
+
 /// A stable game reward, independent of the memory schedule.
 let thirdStarAfter: Millis = 3 * 86_400_000
 
@@ -148,6 +200,7 @@ public func statusOf(_ nodes: [MapNode], _ study: Study, _ now: Millis) -> [Stri
     var bestId: String?
     var rank = Double.infinity
     var deferred = false
+    let skips = skippedUnits(study)
     for n in nodes {
         var st = NodeStatus()
         let progress = n.topic.map { conceptProgress(study, $0, now, n.checkIds) }
@@ -160,9 +213,12 @@ public func statusOf(_ nodes: [MapNode], _ study: Study, _ now: Millis) -> [Stri
                 st.passed = true
                 let later = own.contains { $0.right && $0.sure && $0.at - first.at >= thirdStarAfter }
                 st.stars = 1 + (firstIndex == 0 ? 1 : 0) + (later ? 1 : 0)
-            }
+            } else if skips.contains(n.unit ?? "") { st.passed = true; st.skipped = true }
         } else if n.kind != .stage {
-            st.passed = study.exams.contains { $0.id == n.id && examPasses($0) }
+            let skip = n.kind == .boss ? unitTest(.skip, n).id : nil
+            let sittings = study.exams.filter { ($0.id == n.id || $0.id == skip) && examPasses($0) }
+            st.passed = !sittings.isEmpty
+            if n.kind == .boss { st.gold = goldState(n, sittings, study, now) }
             if deferred { open = false }
         }
         // Direct practice must leave an open review, even where the path has not reached this stage.
@@ -172,7 +228,7 @@ public func statusOf(_ nodes: [MapNode], _ study: Study, _ now: Millis) -> [Stri
         st.needsReview = state == .learning || state == .weak
         st.weak = state == .weak
         out[n.id] = st
-        if st.unlocked && (n.kind == .stage || !st.passed) {
+        if st.unlocked && (n.kind == .stage ? !st.skipped || state != .new : !st.passed) {
             let next = progress?.priority ?? 4
             if next < rank { bestId = n.id; rank = next }
         }

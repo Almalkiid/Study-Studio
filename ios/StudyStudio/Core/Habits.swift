@@ -70,11 +70,24 @@ public func studyDays(_ study: Study, _ now: Millis) -> StudyDays {
     return StudyDays(days: days, rests: rests, earnBack: earnBack)
 }
 
+/// Today and the next seven days as the widget will show them
+public func snapshot(_ study: Study, _ now: Millis) -> Snapshot {
+    let calendar = Calendar.current
+    let today = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(now) / 1000))
+    return Snapshot(days: (0...7).map { ahead in
+        let date = calendar.date(byAdding: .day, value: ahead, to: today)!
+        let at = ahead == 0 ? now : Int(date.timeIntervalSince1970 * 1000)
+        let days = studyDays(study, at)
+        return .init(date: calendar.dateComponents([.year, .month, .day], from: date), done: roundsToday(study, at),
+                     days: days.days, rests: days.rests)
+    })
+}
+
 /// Questions with a mistake to close, and when each was last missed. A wrong or unsure answer opens one; right and sure
 /// on two days closes it. An exam has no confidence choice, so a right answer there closes nothing.
 private func mistakes(_ study: Study, _ now: Millis) -> (open: [String: Int], today: Set<String>) {
     var tries = study.results.map { (id: $0.questionId, at: $0.at, closes: $0.right && $0.sure) }
-    for e in study.exams { for a in e.answers where !a.right { tries.append((id: a.id, at: e.at, closes: false)) } }
+    for e in study.exams where !isSkipTest(e.id) { for a in e.answers where !a.right { tries.append((id: a.id, at: e.at, closes: false)) } }
     let today = dayOf(now)
     var opened: [String: (order: Int, days: Set<Int>)] = [:]
     var answeredToday: Set<String> = []
@@ -140,11 +153,12 @@ public func caseStop(_ subject: String, _ nodes: [MapNode], _ status: [String: N
 public func quickRound(_ nodes: [MapNode], _ status: [String: NodeStatus], _ bank: Bank, _ study: Study, _ now: Millis,
                        _ random: Random = systemRandom) -> Round? {
     let stages = nodes.filter { $0.kind == .stage && $0.topic != nil && status[$0.id]?.unlocked == true }
-    let passed = stages.filter { status[$0.id]!.passed }
+    let passed = stages.filter { status[$0.id]!.passed && !status[$0.id]!.skipped }
     func lastAt(_ n: MapNode) -> Millis {
         study.results.filter { $0.topic == n.topicName && $0.unit == n.unit }.map(\.at).max() ?? .min
     }
-    guard let topic = (passed.first { status[$0.id]!.due } ?? passed.min { lastAt($0) < lastAt($1) } ?? stages.first)?.topic
+    guard let topic = (passed.first { status[$0.id]!.due } ?? passed.min { lastAt($0) < lastAt($1) }
+                       ?? stages.first { !status[$0.id]!.skipped })?.topic
     else { return nil }
     var round = stageRound(topic, bank, study, now, random)
     if round.question == nil { return nil }

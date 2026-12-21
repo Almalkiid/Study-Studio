@@ -150,6 +150,9 @@ func matches(_ target: Target, topic: String, unit: String?) -> Bool {
     }
 }
 
+/// A skip test asks about lessons not taught yet, so a miss there is not a mistake to recheck.
+func isSkipTest(_ examId: String) -> Bool { examId.hasPrefix("skip:") }
+
 private struct Evidence {
     var questionId: String
     var at: Millis
@@ -161,7 +164,7 @@ private struct Evidence {
 private func history(_ study: Study, _ target: Target) -> [Evidence] {
     var events = study.results.filter { matches(target, topic: $0.topic, unit: $0.unit) }
         .map { Evidence(questionId: $0.questionId, at: $0.at, right: $0.right, sure: $0.sure) }
-    for e in study.exams {
+    for e in study.exams where !isSkipTest(e.id) {
         for a in e.answers where !a.right && matches(target, topic: a.topic, unit: a.unit) {
             events.append(Evidence(questionId: a.id, at: e.at, right: false, sure: false, challenge: true))
         }

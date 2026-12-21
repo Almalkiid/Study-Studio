@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// One answer of this run. Kept here because answers from another device can arrive in the record at any time.
 struct Answer: Equatable {
@@ -17,8 +18,14 @@ enum Step: Equatable {
     case stepDone([Round], [Answer])
     case caseStudy(TopicPack)
     case exam(MapNode, [Question])
-    case examDone(MapNode, ExamResult)
+    case examDone(MapNode, ExamResult, [Miss])
     case done
+}
+
+/// A missed question and what was chosen, listed after a test that marks nothing on the way. Never saved.
+struct Miss: Equatable {
+    var question: Question
+    var chosen: Int
 }
 
 struct Session: Identifiable, Equatable {
@@ -122,6 +129,7 @@ final class AppModel {
 
     func wake() {
         refreshed += 1
+        share()
         refreshFolder()
     }
 
@@ -135,6 +143,7 @@ final class AppModel {
         currentID = id
         notice = nil
         UserDefaults.standard.set(id, forKey: Self.currentKey)
+        share()
     }
 
     /// Changes the current course, creating the local one if files are opened one at a time with none there.
@@ -155,6 +164,17 @@ final class AppModel {
         update(id) { $0.study = next }
         store(id).saveStudy(next)
         if courses.first(where: { $0.id == id })?.linked == true { folder.write(next, course: id) }
+        share()
+    }
+
+    /// Tells the reminder and the widget where things stand: after every change, and each time the app opens.
+    func share() {
+        let now = nowMillis()
+        Reminders.refresh(answeredToday: courses.contains { answeredToday($0.study, now) })
+        let next = snapshot(study, now)
+        guard next != Snapshot.read(), let data = try? JSONEncoder().encode(next) else { return }
+        UserDefaults(suiteName: Snapshot.group)?.set(data, forKey: Snapshot.key)
+        WidgetCenter.shared.reloadTimelines(ofKind: Snapshot.kind)
     }
 
     // MARK: Linked folder
@@ -299,16 +319,16 @@ final class AppModel {
         if case .again(_, let next)? = session?.step { go(next) }
     }
 
-    func recordExam(_ node: MapNode, _ result: ExamResult, _ questions: [Question]) {
+    func recordExam(_ node: MapNode, _ result: ExamResult, _ questions: [Question], picks: [Int]) {
         var result = result
         if result.eventId == nil { result.eventId = newEventId() }
         let units = Dictionary((bank?.questions ?? []).map { ($0.id, $0.unit) }, uniquingKeysWith: { a, _ in a })
         result.answers = result.answers.map { a in var a = a; if a.unit == nil { a.unit = units[a.id] }; return a }
         keep(finishExam(study, result))
-        // A unit review ends once each missed question has been seen again. Longer sets go straight to the result.
-        let wrong = Set(result.answers.filter { !$0.right }.map(\.id))
-        let missed = node.kind == .boss ? questions.filter { wrong.contains($0.id) } : []
-        go(missed.isEmpty ? .examDone(node, result) : .again(missed, .examDone(node, result)))
+        let missed = zip(questions, picks).compactMap { $1 == $0.answer ? nil : Miss(question: $0, chosen: $1) }
+        let done = Step.examDone(node, result, missed)
+        // A unit review ends once each missed question has been seen again. Longer sets and the two tests go straight to the result.
+        go(missed.isEmpty || node.kind != .boss || unitTestKind(node.id) != nil ? done : .again(missed.map(\.question), done))
     }
 
     /// Keeps a teach-back self-rating or a case reflection. These never change grades or review dates.

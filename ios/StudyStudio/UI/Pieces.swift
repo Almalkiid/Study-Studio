@@ -4,6 +4,8 @@ import WebKit
 /// Today's rounds as five arcs around the count.
 struct GoalRing: View {
     let done: Int
+    @ScaledMetric(relativeTo: .title2) private var scaled: CGFloat = 80
+    private var size: CGFloat { min(scaled, 130) }
 
     var body: some View {
         ZStack {
@@ -15,17 +17,20 @@ struct GoalRing: View {
                     .rotationEffect(.degrees(-90))
             }
             HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text("\(done)").font(.system(size: 26, weight: .bold, design: .rounded))
-                Text("/\(dailyGoal)").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                Text("\(done)").font(.system(size: size * 0.325, weight: .bold, design: .rounded))
+                Text("/\(dailyGoal)").font(.system(size: size * 0.19, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
             }
             .foregroundStyle(.white)
         }
-        .frame(width: 80, height: 80)
+        .frame(width: size, height: size)
         .animation(.spring(duration: 0.6), value: done)
+        .accessibilityElement()
+        .accessibilityLabel("\(done) of \(dailyGoal) questions today")
     }
 }
 
-/// Every dot is a question. Answered ones light up from the centre, in the order they were answered.
+/// Every dot is a question. Answered ones light up from the centre, in the order they were answered. A miss is a cross,
+/// so it does not rely on colour.
 struct Bloom: View {
     let total: Int
     let marks: [Bool]
@@ -50,7 +55,11 @@ struct Bloom: View {
                     ctx.fill(Path(ellipseIn: rect.insetBy(dx: -dot * 0.5, dy: -dot * 0.5)), with: .color(Palette.lit.opacity(0.16)))
                     ctx.fill(Path(ellipseIn: rect), with: .color(Palette.lit))
                 case .some(false):
-                    ctx.fill(Path(ellipseIn: rect), with: .color(Palette.miss))
+                    let arm = rect.insetBy(dx: dot * 0.18, dy: dot * 0.18)
+                    var cross = Path()
+                    cross.move(to: arm.origin); cross.addLine(to: CGPoint(x: arm.maxX, y: arm.maxY))
+                    cross.move(to: CGPoint(x: arm.maxX, y: arm.minY)); cross.addLine(to: CGPoint(x: arm.minX, y: arm.maxY))
+                    ctx.stroke(cross, with: .color(Palette.miss), style: StrokeStyle(lineWidth: dot * 0.26, lineCap: .round))
                 case .none:
                     ctx.fill(Path(ellipseIn: rect.insetBy(dx: dot * 0.08, dy: dot * 0.08)),
                              with: .radialGradient(gradient, center: CGPoint(x: size.width / 2, y: size.height / 2), startRadius: 0, endRadius: 100 * scale))
@@ -199,7 +208,7 @@ struct CardDrawing: View {
     }
 }
 
-/// Progress as one bar per item, like stories.
+/// Progress as one bar per item, like stories. A miss is thinner, so it does not rely on colour.
 struct Segments: View {
     let count: Int
     let done: Int
@@ -215,12 +224,13 @@ struct Segments: View {
                             GeometryReader { g in Capsule().fill(Palette.main.opacity(0.35)).frame(width: g.size.width * 0.35) }
                         }
                     }
-                    .frame(height: 10)
+                    .frame(height: i < misses.count && misses[i] ? 4 : 10)
             }
         }
+        .frame(height: 10)
         .animation(.easeOut(duration: 0.3), value: done)
         .accessibilityElement()
-        .accessibilityLabel("\(done) of \(count) done")
+        .accessibilityLabel("\(done) of \(count) done" + (misses.contains(true) ? ", \(misses.filter { $0 }.count) missed" : ""))
     }
 }
 
@@ -232,8 +242,8 @@ struct ModePill: View {
             .font(.caption.weight(.bold)).textCase(.uppercase).kerning(0.4)
             .foregroundStyle(Palette.muted)
             .padding(.horizontal, 13).padding(.vertical, 7)
-            .background(Palette.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.edge, lineWidth: 2))
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.edge, lineWidth: 2))
     }
 }
 
@@ -288,7 +298,7 @@ struct HabitView: View {
 
     var body: some View {
         VStack(alignment: dark ? .leading : .center, spacing: 6) {
-            HStack(spacing: 14) {
+            Row(stacked: dark ? .leading : .center, spacing: 14) {
                 Label(count(days.days, "study day"), systemImage: "calendar")
                     .foregroundStyle(dark ? Color(hex: 0xffb585) : Palette.orangeInk)
                 Label("\(count(days.rests, "rest day")) left", systemImage: "moon.fill")

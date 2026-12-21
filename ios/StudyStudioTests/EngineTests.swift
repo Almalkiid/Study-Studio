@@ -445,3 +445,55 @@ final class BlankTests: XCTestCase {
         XCTAssertFalse(stageRound(garden, nil, .empty, at).cards.contains { $0.isBlank })
     }
 }
+
+// MARK: Reminder, widget and reading aloud
+
+final class DeviceTests: XCTestCase {
+    private func date(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { Date(timeIntervalSince1970: Double(local(d, h, m)) / 1000) }
+
+    func testReminderDates() {
+        let seven = 19 * 60
+        XCTAssertEqual(reminderDates(date(5, 12), minutes: seven, answeredToday: false), (5...11).map { date($0, 19) })
+        XCTAssertEqual(reminderDates(date(5, 12), minutes: seven, answeredToday: true), (6...12).map { date($0, 19) })
+        XCTAssertEqual(reminderDates(date(5, 19), minutes: seven, answeredToday: false), (6...12).map { date($0, 19) })
+        XCTAssertEqual(reminderDates(date(5, 23, 59), minutes: 0, answeredToday: true).first, date(7, 0) - 86_400)
+        // A clock change moves the hour, not the chosen time
+        var paris = Calendar(identifier: .gregorian)
+        paris.timeZone = TimeZone(identifier: "Europe/Paris")!
+        let before = paris.date(from: DateComponents(year: 2026, month: 3, day: 27, hour: 12))!
+        let dates = reminderDates(before, minutes: 2 * 60 + 30, answeredToday: false, paris)
+        XCTAssertEqual(dates.count, 7)
+        XCTAssertEqual(dates.map { paris.component(.day, from: $0) }, [28, 29, 30, 31, 1, 2, 3])
+        XCTAssertEqual(Set(dates.dropFirst(2).map { paris.component(.hour, from: $0) }), [2])
+    }
+
+    func testReminderTextsRotate() {
+        XCTAssertEqual(Set((5...11).map { reminderText(date($0, 19)) }).count, 7)
+    }
+
+    func testSnapshotTurnsOver() throws {
+        var s = Study.empty
+        s.results = [3, 4, 5, 5].map { CheckResult(topic: "t", questionId: "q", right: true, sure: true, at: local($0, 9, 0)) }
+        let snap = snapshot(s, noon)
+        XCTAssertEqual(snap.days.count, 8)
+        XCTAssertEqual(snap.day(at: date(5, 23, 59)).done, 2)
+        XCTAssertEqual(snap.day(at: date(6, 0)).done, 0)
+        for d in 5...12 {
+            let day = snap.day(at: date(d, 15)), live = studyDays(s, local(d, 15, 0))
+            XCTAssertEqual([day.days, day.rests], [live.days, live.rests], "day \(d)")
+        }
+        // Past the last day the counts still hold
+        XCTAssertEqual(snap.day(at: date(25, 9)).days, studyDays(s, local(25, 9, 0)).days)
+        XCTAssertEqual(try JSONDecoder().decode(Snapshot.self, from: JSONEncoder().encode(snap)), snap)
+        XCTAssertEqual(Snapshot.empty.rests, studyDays(.empty, noon).rests)
+        XCTAssertEqual(Snapshot.goal, dailyGoal)
+    }
+
+    func testSpokenText() {
+        let card = Card(id: "c#blank", kind: .pick, prompt: "Which word?", choices: ["mean", "range"], answer: 0, why: ".",
+                        image: #"<svg xmlns="http://www.w3.org/2000/svg"><text>Data</text><text>The <tspan>_____</tspan> &amp; more</text></svg>"#)
+        XCTAssertEqual(spokenCard(card), "Which word? The blank & more A. mean. B. range")
+        XCTAssertEqual(spokenCard(Card(id: "e", kind: .explain, prompt: "An idea.", choices: ["Got it", "Say more"], answer: 0, why: ".")), "An idea.")
+        XCTAssertEqual(spokenQuestion(question("Apples", 0)), "? A. A. B. B")
+    }
+}

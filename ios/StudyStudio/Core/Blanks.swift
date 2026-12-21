@@ -78,6 +78,27 @@ public extension Card {
     var isBlank: Bool { id.hasSuffix(blankSuffix) }
 }
 
+private let captionPattern = try! NSRegularExpression(pattern: #"<text\b[^>]*>([\s\S]*?)</text>"#)
+
+/// Options as they are read aloud, by letter
+func spokenList(_ options: [String]) -> String {
+    zip("ABCDEFGH", options).map { "\($0). \($1)" }.joined(separator: ". ")
+}
+
+/// A gap is read as "blank".
+func spoken(_ text: String) -> String { text.replacingOccurrences(of: "_{2,}", with: "blank", options: .regularExpression) }
+
+/// A card as it is read aloud. A picture question includes the caption around the gap, because the drawing is the question.
+public func spokenCard(_ card: Card) -> String {
+    let image = card.isBlank ? cardImage(card) ?? "" : ""
+    let caption = captionPattern.matches(in: image, range: NSRange(image.startIndex..., in: image))
+        .compactMap { Range($0.range(at: 1), in: image).map { plain(image[$0].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)) } }
+        .first { $0.contains("__") }
+    return spoken([card.prompt, caption ?? "", card.kind == .explain ? "" : spokenList(card.choices)].filter { !$0.isEmpty }.joined(separator: " "))
+}
+
+public func spokenQuestion(_ q: Question) -> String { spoken("\(q.text) \(spokenList(q.options))") }
+
 /// Picture questions for drawings the learner has already seen in this topic.
 public func seenBlanks(_ topic: TopicPack, _ shown: [String]) -> [Card] {
     let seen = Set(shown)

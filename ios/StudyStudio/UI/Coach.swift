@@ -44,9 +44,9 @@ struct ConceptCard: View {
     }
 
     private func row(_ label: String, _ at: Millis) -> some View {
-        HStack {
+        Row(spacing: 4) {
             Text(label).font(.caption).foregroundStyle(Palette.muted)
-            Spacer()
+            Spacer(minLength: 0)
             Text(when(at)).font(.caption.weight(.semibold)).foregroundStyle(Palette.text)
         }
     }
@@ -67,14 +67,14 @@ struct CoachButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(Palette.accent).frame(width: 30)
+            Row(spacing: 12) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(Palette.accent).frame(minWidth: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                     Text(hint).font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.leading)
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+                RowArrow()
             }
             .cardStyle()
         }
@@ -214,7 +214,7 @@ struct TeachBackSheet: View {
             Text("How clear is your explanation?").font(.headline)
             Text("This adds one self-rating to your plan. Your wording stays out of your progress.")
                 .font(.caption).foregroundStyle(Palette.muted)
-            HStack(spacing: 10) {
+            Row(spacing: 10) {
                 ForEach(TeachRating.allCases, id: \.self) { r in
                     Button(r.label) {
                         model.record(.teach(unit: question.unit, topic: question.topic, rating: r, at: model.now, eventId: newEventId()))
@@ -330,7 +330,7 @@ struct CaseSheet: View {
                     guard let reason, !saved else { return }
                     model.record(.caseStudy(unit: topic.unit, topic: topic.topic, caseId: item.id, right: outcome.right,
                                             reason: reason, at: model.now, eventId: newEventId()))
-                    Haptics.right()
+                    Haptics.done()
                     withAnimation(.snappy) { saved = true }
                 }
                 .buttonStyle(.main)
@@ -352,12 +352,17 @@ private struct Decision: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(step).font(.caption.weight(.bold)).foregroundStyle(Palette.muted)
+            HStack {
+                Text(step).font(.caption.weight(.bold)).foregroundStyle(Palette.muted)
+                Spacer(minLength: 0)
+                SpeakButton(text: spokenDecision, label: "Read this decision aloud")
+            }
             Text(probe.prompt).font(.headline).fixedSize(horizontal: false, vertical: true)
             if let selected {
                 let right = selected == probe.answer
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("\(right ? "Correct" : "Revisit") · \(probe.choices[selected])").font(.subheadline.weight(.bold))
+                    Label("\(right ? "Correct" : "Revisit") · \(probe.choices[selected])", systemImage: right ? "checkmark" : "xmark")
+                        .font(.subheadline.weight(.bold))
                     if !right { Text("Key · \(probe.choices[probe.answer])").font(.subheadline) }
                     Text(probe.why).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
@@ -369,12 +374,19 @@ private struct Decision: View {
                 ForEach(Array(probe.choices.enumerated()), id: \.offset) { i, choice in
                     ChoiceButton(text: choice, mark: .none, chosen: false) {
                         Haptics.tap()
+                        Speaker.shared.stop()
                         withAnimation(.snappy) { selected = i }
                     }
                 }
             }
         }
         .cardStyle()
+    }
+
+    /// The decision, or once it is made, why
+    private var spokenDecision: String {
+        selected == nil ? spoken("\(probe.prompt) \(spokenList(probe.choices))")
+            : spoken("The key is: \(probe.choices[probe.answer]). \(probe.why)")
     }
 }
 
@@ -438,8 +450,8 @@ struct PlanSheet: View {
     }
 
     private func row(_ n: Int, _ step: PlanStep) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(.white)
+        Row(alignment: .top, spacing: 14) {
+            Text("\(n)").font(.system(size: 17, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
                 .frame(width: 32, height: 32).background(Palette.accent, in: Circle())
             VStack(alignment: .leading, spacing: 4) {
                 Text(step.approach.uppercased()).font(.caption2.weight(.heavy)).foregroundStyle(Palette.accent)
@@ -468,7 +480,7 @@ struct ProfileCard: View {
                 Text("Complete a lesson check to start tracking accuracy and confidence. Return to the same question after a day to see how much you remember.")
                     .font(.subheadline).foregroundStyle(Palette.muted)
             } else {
-                HStack(spacing: 10) {
+                Row(spacing: 10) {
                     tile(ratio(profile.first), "First tries correct")
                     tile(ratio(profile.delayed), "24h+ returns correct")
                 }
@@ -529,7 +541,9 @@ struct ProfileCard: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 110, alignment: .bottom)
+            .frame(minHeight: 110, alignment: .bottom)
+            // Four narrow columns: past this size the words would break apart
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .accessibilityElement(children: .combine)
         }
     }

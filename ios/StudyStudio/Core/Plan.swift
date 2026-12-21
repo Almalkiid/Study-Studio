@@ -48,12 +48,16 @@ private func topicKey(_ unit: String?, _ topic: String) -> String { JS.array([.o
 public final class GraphNode {
     public let lesson: TopicPack
     public let progress: ConceptProgress
+    /// Its unit was passed with a skip test and the lesson was never taken, so nothing suggests it.
+    public let skipped: Bool
     public internal(set) var parents: [GraphNode] = []
     public internal(set) var children: [GraphNode] = []
     public internal(set) var custom: [GraphNode] = []
     public internal(set) var conflicts: [GraphNode] = []
 
-    init(lesson: TopicPack, progress: ConceptProgress) { self.lesson = lesson; self.progress = progress }
+    init(lesson: TopicPack, progress: ConceptProgress, skipped: Bool) {
+        self.lesson = lesson; self.progress = progress; self.skipped = skipped
+    }
 
     /// Every topic this one builds on, nearest first
     var ancestors: [GraphNode] {
@@ -90,7 +94,7 @@ public struct KnowledgeGraph {
         guard let node = byTopic[topicKey(topic.unit, topic.topic)] else { return nil }
         var best: GraphNode?
         var rank = Double.infinity
-        for n in node.ancestors where n.progress.state != .known {
+        for n in node.ancestors where n.progress.state != .known && !n.skipped {
             let next = n.progress.misses > 0 ? -Double(n.progress.misses) : n.progress.priority
             if next < rank { best = n; rank = next }
         }
@@ -108,10 +112,12 @@ public func buildGraph(_ subject: String, _ pack: Pack, _ bank: Bank, _ study: S
     var order: [String] = []
     var byTopic: [String: GraphNode] = [:]
     var byId: [String: GraphNode] = [:]
+    let skips = skippedUnits(study)
     for lesson in pack.topics {
         let key = topicKey(lesson.unit, lesson.topic)
         guard let ids = checks[key] else { continue }
-        let node = GraphNode(lesson: lesson, progress: conceptProgress(study, lesson, now, ids))
+        let progress = conceptProgress(study, lesson, now, ids)
+        let node = GraphNode(lesson: lesson, progress: progress, skipped: progress.state == .new && skips.contains(lesson.unit))
         if byTopic[key] == nil { order.append(key) }
         byTopic[key] = node
         byId[lessonId(lesson)] = node
@@ -201,7 +207,7 @@ public func planFor(_ subject: String, _ pack: Pack, _ bank: Bank, _ study: Stud
         let hint = hints[topicKey(node.lesson.unit, node.lesson.topic)]
         if focus == .newTopics && p.state != .new { return nil }
         if focus == .catchUp && p.state == .new && hint == nil { return nil }
-        if p.state == .known && hint == nil { return nil }
+        if (p.state == .known || node.skipped) && hint == nil { return nil }
         let rank = min(p.priority, p.reviewId != nil ? 2 + (p.recall ?? 1) : .infinity,
                        p.state == .weak ? 3.6 : .infinity, hint != nil ? 3.75 : .infinity)
         return (node, rank)
@@ -237,7 +243,7 @@ public func planFor(_ subject: String, _ pack: Pack, _ bank: Bank, _ study: Stud
                 pending.append(item)
                 for parent in item.parents.reversed() {
                     let state = parent.progress.state
-                    if state != .known && (focus != .newTopics || state == .new) { pending.append(parent) }
+                    if state != .known && !parent.skipped && (focus != .newTopics || state == .new) { pending.append(parent) }
                 }
                 continue
             }

@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var importTarget = FileTarget.bank
     @State private var showFiles = false
     @State private var showPlan = false
+    @State private var showSettings = false
     @State private var exporting = false
     /// The stop shown on the right page, on two pages
     @State private var stop: MapNode?
@@ -37,9 +38,14 @@ struct HomeView: View {
                             .scrollIndicators(.hidden)
                         }
                         .modifier(LeftPage())
-                        ScrollView {
-                            VStack(spacing: 16) { side(book: true) }
-                                .padding(.leading, Book.gutter).padding(.trailing, 18).padding(.bottom, 32)
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                VStack(spacing: 16) { side(book: true) }
+                                    .padding(.leading, Book.gutter).padding(.trailing, 18).padding(.bottom, 32)
+                            }
+                            // What was just opened comes into view, wherever the page was
+                            .onChange(of: stop?.id) { _, id in if id != nil { reveal("stop", proxy) } }
+                            .onChange(of: showSettings) { _, now in if now { reveal("settings", proxy) } }
                         }
                         .scrollIndicators(.hidden)
                         .frame(maxWidth: .infinity)
@@ -62,9 +68,17 @@ struct HomeView: View {
                         .background(alignment: .top) { backdrop }
                         .scrollIndicators(.hidden)
                     }
+                    // On two pages the settings go on the right page, so they never sit across the fold
+                    .sheet(isPresented: $showSettings) {
+                        SettingsSheet().presentationDetents([.large]).presentationDragIndicator(.visible)
+                    }
                 }
             }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { withAnimation(.snappy) { showSettings.toggle() } } label: { Image(systemName: "gearshape.fill") }
+                        .accessibilityLabel("Settings")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { model.notice = nil; showFiles = true } label: {
                         Image(systemName: "folder.fill")
@@ -108,10 +122,19 @@ struct HomeView: View {
     @ViewBuilder
     private func side(book: Bool) -> some View {
         header
+        if book && showSettings {
+            HStack {
+                Text("Settings").font(.headline)
+                Spacer()
+                CloseButton(label: "Close settings") { withAnimation(.snappy) { showSettings = false } }
+            }
+            .id("settings")
+            SettingsPanel()
+        }
         GoalPanel(study: model.study, now: model.now)
         if let quick = model.quickStart {
             Button { model.playRound(quick) } label: {
-                HStack(spacing: 12) {
+                Row(spacing: 12) {
                     Guide(size: 50)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Start with just one minute").font(.body.weight(.bold)).foregroundStyle(Palette.text)
@@ -119,7 +142,7 @@ struct HomeView: View {
                             .font(.caption).foregroundStyle(Palette.muted)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    RowArrow()
                 }
                 .padding(.vertical, 8).padding(.leading, 10).padding(.trailing, 16)
                 .background(Palette.violetSoft, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -128,14 +151,14 @@ struct HomeView: View {
         }
         if model.current?.ready == true {
             Button { showPlan = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "list.number").font(.title3).foregroundStyle(Palette.accent).frame(width: 30)
+                Row(spacing: 12) {
+                    Image(systemName: "list.number").font(.title3).foregroundStyle(Palette.accent).frame(minWidth: 30)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("My plan").font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-                        Text(planHint).font(.caption).foregroundStyle(Palette.muted).lineLimit(2)
+                        Text(planHint).font(.caption).foregroundStyle(Palette.muted).lines(2)
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
+                    RowArrow()
                 }
                 .cardStyle()
             }
@@ -165,7 +188,7 @@ struct HomeView: View {
             }
         } else if book, let course = model.current, let bank = course.bank {
             if let node = stop, model.nodes.contains(where: { $0.id == node.id }) {
-                StopSheet(node: node, status: statusOf(model.nodes, model.study, model.now)[node.id] ?? NodeStatus()) {
+                StopSheet(node: node, status: statusOf(model.nodes, model.study, model.now)[node.id] ?? NodeStatus()) { node in
                     stop = nil
                     model.play(node)
                 }
@@ -179,9 +202,14 @@ struct HomeView: View {
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.edge, lineWidth: 2).allowsHitTesting(false))
                 .transition(.move(edge: .trailing).combined(with: .opacity))
+                .id("stop")
             }
             CourseSummary(course: course, bank: bank)
         }
+    }
+
+    private func reveal(_ id: String, _ proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .top) } }
     }
 
     /// The plan's first step, in a line
@@ -226,13 +254,13 @@ struct HomeView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "books.vertical.fill")
-                        Text(model.current?.title ?? "Choose a course").lineLimit(1)
+                        Text(model.current?.title ?? "Choose a course").lines(1)
                         Image(systemName: "chevron.down").font(.caption.weight(.bold))
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.blueInk)
                     .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(Palette.blueSoft, in: Capsule())
+                    .background(Palette.blueSoft, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 }
                 .accessibilityLabel("Course: \(model.current?.title ?? "none"). Change course")
             } else if let title = model.current?.title, model.current?.ready == true {
@@ -279,7 +307,7 @@ struct GoalPanel: View {
         let today = roundsToday(study, now)
         NightPanel {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 16) {
+                Row(spacing: 16) {
                     GoalRing(done: today)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(today >= dailyGoal ? "Goal reached" : today == 0 ? "Ready when you are" : "\(dailyGoal - today) to go")
@@ -303,6 +331,10 @@ struct FilesSheet: View {
     @Binding var exporting: Bool
 
     var body: some View {
+        ScrollView { files }.scrollBounceBehavior(.basedOnSize).background(Palette.bg)
+    }
+
+    private var files: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Your files").font(.title3.bold())
@@ -324,17 +356,15 @@ struct FilesSheet: View {
                      model.bank.map { "\($0.name) · \($0.questions.count) questions" } ?? "Test Prep Studio's .json file") { pick(.bank) }
             }
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            Spacer(minLength: 0)
         }
         .padding(20)
-        .background(Palette.bg)
     }
 
     @ViewBuilder
     private var folderSection: some View {
         VStack(spacing: 0) {
             if let name = model.folderName {
-                HStack(spacing: 14) {
+                Row(spacing: 14) {
                     Image(systemName: "icloud.fill")
                         .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 36, height: 36)
@@ -372,7 +402,7 @@ struct FilesSheet: View {
 
     private func tile(_ symbol: String, _ color: Color, _ title: String, _ hint: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            Row(spacing: 14) {
                 Image(systemName: symbol)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
@@ -382,8 +412,9 @@ struct FilesSheet: View {
                     Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                     Text(hint).font(.footnote).foregroundStyle(Palette.muted)
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                RowArrow(font: .footnote)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
             .contentShape(Rectangle())

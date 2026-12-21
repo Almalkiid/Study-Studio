@@ -199,7 +199,7 @@ struct CourseSummary: View {
         let right = course.study.results.filter(\.right).count
         VStack(alignment: .leading, spacing: 14) {
             Text("Your course").font(.headline)
-            HStack(spacing: 10) {
+            Row(spacing: 10) {
                 stat("\(passed)/\(stages.count)", "stages passed")
                 stat("\(stars)", "stars")
                 stat("\(due)", "to review")

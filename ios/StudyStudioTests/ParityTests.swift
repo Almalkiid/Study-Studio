@@ -207,6 +207,47 @@ final class ParityTests: XCTestCase {
         }
     }
 
+    /// Skip and gold tests: the path, what is offered, and everything that must leave a skipped lesson alone.
+    func testUnitTests() throws {
+        // Calendar days are local, and the fixture was written in UTC.
+        try XCTSkipIf(TimeZone.current.secondsFromGMT() != 0)
+        let rows = Self.fixture["unitTests"]!.array!
+        XCTAssertEqual(rows.count, 60)
+        for (n, c) in rows.enumerated() {
+            let (subject, bank, pack, now) = course(c)
+            let s = study(c["study"])
+            let nodes = buildMap(bank, pack, includeCastle: subject != personalSubject)
+            let status = statusOf(nodes, s, now)
+            let expected = c["status"]!.array!
+            XCTAssertEqual(nodes.map(\.id), expected.map { $0["id"]!.string! }, "case \(n)")
+            for e in expected {
+                let id = e["id"]!.string!, st = status[id]!
+                let at = "case \(n) \(id)"
+                XCTAssertEqual(st.passed, e["passed"]!.bool!, at)
+                XCTAssertEqual(st.stars, Int(e["stars"]!.number!), at)
+                XCTAssertEqual(st.unlocked, e["unlocked"]!.bool!, at)
+                XCTAssertEqual(st.current, e["current"]!.bool!, at)
+                XCTAssertEqual(st.skipped, e["skipped"]!.bool!, at)
+                XCTAssertEqual(st.gold?.rawValue, e["gold"]!.string, at)
+                XCTAssertEqual(st.progress?.state.rawValue, e["state"]!.string, at)
+            }
+            let units = pack.topics.map(\.unit).uniqued()
+            XCTAssertEqual(units.map { skipTest(nodes, status, s, $0, now)?.id }, c["skips"]!.array!.map(\.string), "case \(n)")
+            let graph = buildGraph(subject, pack, bank, s, now)
+            XCTAssertEqual(graph.nodes.map { graph.foundation($0.lesson)?.lesson.topic }, c["foundations"]!.array!.map(\.string), "case \(n)")
+            for focus in Focus.allCases {
+                XCTAssertEqual(planFor(subject, pack, bank, s, now, focus).map(\.topic.topic),
+                               c["plans"]![focus.rawValue]!.array!.map { $0.string! }, "case \(n) \(focus)")
+            }
+            let quick = quickRound(nodes, status, bank, s, now, { 0 })
+            XCTAssertEqual(quick?.topic.topic, c["quick"]?["topic"]?.string, "case \(n)")
+            XCTAssertEqual(quick?.cards.map(\.id), c["quick"]?["cards"]?.array?.map { $0.string! }, "case \(n)")
+            let fixes = fixRounds(pack, bank, s, now)
+            XCTAssertEqual(units.map { (fixes[$0] ?? []).map { $0.question!.id } },
+                           c["fixes"]!.array!.map { $0.array!.map { $0.string! } }, "case \(n)")
+        }
+    }
+
     private func check(_ days: StudyDays, _ d: JSONValue, _ at: String) {
         XCTAssertEqual(days.days, Int(d["days"]!.number!), at)
         XCTAssertEqual(days.rests, Int(d["rests"]!.number!), at)
