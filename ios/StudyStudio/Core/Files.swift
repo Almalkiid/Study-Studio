@@ -3,56 +3,101 @@ import Foundation
 // MARK: Progress backup
 
 private let progressFormat = "study-studio-progress"
+/// Backups from before courses were separated belong to personal study.
+public let personalSubject = "personal"
 
-private struct ProgressFileBody: Codable {
+private struct ProgressFileBody: Encodable {
     var format: String
     var schemaVersion: Int
+    var subject: String
     var exportedAt: String
     var study: Study
 }
 
 /// The progress backup: the study record only, never the question bank or the card packs.
-public func progressFile(_ study: Study, _ now: Millis) -> Data {
+public func progressFile(_ study: Study, _ now: Millis, subject: String = personalSubject) -> Data {
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let body = ProgressFileBody(format: progressFormat, schemaVersion: 1,
+    let body = ProgressFileBody(format: progressFormat, schemaVersion: 1, subject: subject,
                                 exportedAt: iso.string(from: Date(timeIntervalSince1970: Double(now) / 1000)), study: study)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     return (try? encoder.encode(body)) ?? Data()
 }
 
-private struct ProgressHead: Decodable {
-    var format: String?
-    var schemaVersion: Int?
-}
-
-/// Reads a progress backup. nil when the data is not one.
-public func readProgressFile(_ data: Data) -> Study? {
-    guard let head = try? JSONDecoder().decode(ProgressHead.self, from: data),
-          head.format == progressFormat, head.schemaVersion == 1,
-          let body = try? JSONDecoder().decode(ProgressFileBody.Loose.self, from: data) else { return nil }
-    return body.study
-}
-
-private extension ProgressFileBody {
-    /// The same file without the export time, which is not needed to restore.
-    struct Loose: Decodable { var study: Study }
-}
-
-/// Adds what `b` has and `a` lacks; nothing in `a` is dropped, and merging the same file again changes nothing.
-public func mergeStudy(_ a: Study, _ b: Study) -> Study {
-    func union<T>(_ x: [T], _ y: [T], key: (T) -> String, at: (T) -> Millis) -> [T] {
-        var seen = Set(x.map(key))
-        let added = y.filter { seen.insert(key($0)).inserted }
-        return (x + added).stableSorted { at($0) < at($1) }
+/// Reads a progress backup for one course. nil when the data is not one, or belongs to another course.
+public func readProgressFile(_ data: Data, subject: String = personalSubject) -> Study? {
+    guard let file = try? JSONDecoder().decode(JSONValue.self, from: data), file.isObject,
+          file["format"]?.string == progressFormat, file["schemaVersion"]?.number == 1 else { return nil }
+    let own: String?
+    switch file["subject"] {
+    case nil: own = personalSubject
+    case .string(let s)?: own = s
+    default: own = nil
     }
-    var shown = Set(a.shown)
-    return Study(
-        results: union(a.results, b.results, key: { "\($0.topic)\n\($0.questionId)\n\($0.at)" }, at: \.at),
-        shown: a.shown + b.shown.filter { shown.insert($0).inserted },
-        exams: union(a.exams, b.exams, key: { "\($0.id)\n\($0.at)" }, at: \.at)
-    )
+    guard own == subject else { return nil }
+    return validateStudy(file["study"])
+}
+
+/// Keeps independent answers even when two devices recorded them in the same millisecond.
+private func union<T>(_ a: [T], _ b: [T], at: (T) -> Millis, key: (T) -> String) -> [T] {
+    var order: [String] = []
+    var events: [String: T] = [:]
+    for history in [a, b] {
+        var counts: [String: Int] = [:]
+        for event in history {
+            let id = key(event)
+            let n = counts[id] ?? 0
+            counts[id] = n + 1
+            let k = "\(n):\(id)"
+            if events[k] == nil { order.append(k) }
+            events[k] = event
+        }
+    }
+    return order.map { ($0, events[$0]!) }
+        .stableSorted { x, y in at(x.1) != at(y.1) ? at(x.1) < at(y.1) : jsLess(x.0, y.0) }.map(\.1)
+}
+
+/// Older exports have only an ordered list of card ids, not linked to rounds.
+private func legacyCards(_ study: Study) -> [String] {
+    let linked = study.results.reduce(0) { $0 + ($1.shown?.count ?? 0) }
+    return Array(study.shown.prefix(study.shown.count - linked))
+}
+
+/// Keeps both older sequences, replays included. The longer one is the base, so importing a part again changes nothing.
+private func mergeLegacy(_ a: [String], _ b: [String]) -> [String] {
+    if a.isEmpty || b.isEmpty { return a + b }
+    if a.count < b.count || (a.count == b.count && jsLess(JS.strings(b).text, JS.strings(a).text)) { return mergeLegacy(b, a) }
+    var last: [String: Int] = [:]
+    for (i, id) in a.enumerated() { last[id] = i }
+    var out: [String] = []
+    var j = 0
+    for i in a.indices {
+        while j < b.count && (last[b[j]] ?? -1) < i { out.append(b[j]); j += 1 }
+        if j < b.count && a[i] == b[j] { j += 1 }
+        out.append(a[i])
+    }
+    return out + b[j...]
+}
+
+private func resultKey(_ r: CheckResult) -> String {
+    JS.array([.opt(r.eventId), .int(r.at), .opt(r.unit), .string(r.topic), .string(r.questionId), .bool(r.right),
+              .bool(r.sure), .strings(r.shown)]).text
+}
+
+private func examKey(_ e: ExamResult) -> String {
+    JS.array([.opt(e.eventId), .int(e.at), .string(e.id), .array(e.answers.map {
+        .array([.string($0.id), .opt($0.unit), .string($0.topic), .bool($0.right)])
+    })]).text
+}
+
+/// Merges each new round once, then replays card ids in time order. Merging the same file again changes nothing.
+public func mergeStudy(_ a: Study, _ b: Study) -> Study {
+    let results = union(a.results, b.results, at: \.at, key: resultKey)
+    let legacy = mergeLegacy(legacyCards(a), legacyCards(b))
+    return Study(results: results, shown: legacy + results.flatMap { $0.shown ?? [] },
+                 exams: union(a.exams, b.exams, at: \.at, key: examKey),
+                 signals: mergeSignals(a.signals, b.signals))
 }
 
 // MARK: Test Prep Studio question file

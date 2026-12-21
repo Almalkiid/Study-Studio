@@ -68,16 +68,17 @@ final class RoundTests: XCTestCase {
     }
     func testTwoWrongMakesWeakAndMovesOn() {
         let study = play(play(.empty, false, true, noon), false, true, noon + 1)
-        XCTAssertEqual(topicState(study, "Apples", noon + 2), .weak)
+        XCTAssertEqual(topicState(study, roundPack.topics[0], noon + 2), .weak)
         XCTAssertEqual(nextRound(roundPack, roundBank, study, noon + 2, first)!.topic.topic, "Pears")
     }
     func testKnownTopicIsDueAfterThreeDaysAsReview() {
         let study = play(.empty, true, true, noon)
-        XCTAssertEqual(topicState(study, "Apples", noon + 2 * day), .known)
-        XCTAssertEqual(topicState(study, "Apples", noon + 3 * day), .due)
+        XCTAssertEqual(topicState(study, roundPack.topics[0], noon + 2 * day), .known)
+        XCTAssertEqual(topicState(study, roundPack.topics[0], noon + 3 * day), .due)
         let round = nextRound(roundPack, roundBank, study, noon + 3 * day, first)!
         XCTAssertEqual(round.topic.topic, "Apples"); XCTAssertEqual(round.mode, .review)
-        XCTAssertEqual(round.cards.map(\.id), ["A3", "A4"])
+        // Reviews draw from every question card, least seen first
+        XCTAssertEqual(round.cards.map(\.id), ["A7", "A8"])
     }
     func testWeakComesBackLast() {
         var study = play(play(.empty, false, true, noon), false, true, noon + 1)
@@ -131,7 +132,7 @@ private func playStage(_ study: Study, _ id: String, _ right: Bool, _ sure: Bool
 }
 private func sit(_ study: Study, _ id: String, _ right: Bool, _ at: Millis) -> Study {
     let qs = pickExam(mapBank, node(id), study, first)
-    return finishExam(study, ExamResult(id: id, at: at, answers: qs.map { ExamAnswer(id: $0.id, topic: $0.topic, right: right) }))
+    return finishExam(study, ExamResult(id: id, at: at, answers: qs.map { ExamAnswer(id: $0.id, topic: $0.topic, unit: $0.unit, right: right) }))
 }
 
 final class MapTests: XCTestCase {
@@ -160,8 +161,6 @@ final class MapTests: XCTestCase {
         var study = playStage(.empty, "stage:\(u1)\nT1", true, true, noon)
         study = playStage(study, "stage:\(u1)\nT2", true, true, noon + 1)
         XCTAssertEqual(statusOf(nodes, study, noon)["boss:\(u1)"]?.current, true)
-        let failed = sit(study, "boss:\(u1)", false, noon + 2)
-        XCTAssertEqual(statusOf(nodes, failed, noon)["boss:\(u1)"]?.current, true)
         study = sit(study, "boss:\(u1)", true, noon + 2)
         XCTAssertFalse(statusOf(nodes, study, noon).values.contains { $0.current })
     }
@@ -186,9 +185,8 @@ final class MapTests: XCTestCase {
         let again = pickExam(mapBank, node("boss:\(u1)"), after, first)
         XCTAssertFalse(again.contains { q in boss.contains { $0.id == q.id } })
         XCTAssertEqual(pickExam(mapBank, node("tower:Alpha"), .empty, first).count, 10)
-        let castle = pickExam(mapBank, node("castle"), .empty, first)
-        XCTAssertEqual(castle.count, 32)
-        XCTAssertEqual(castle.filter { $0.section == "Beta" }.count, 8)
+        // A castle needs its full 100 questions; a shortened one is declined
+        XCTAssertEqual(pickExam(mapBank, node("castle"), .empty, first), [])
     }
     func testPassMarks() {
         func result(_ id: String, _ right: Int, _ total: Int) -> ExamResult {
@@ -271,5 +269,168 @@ final class FileTests: XCTestCase {
         XCTAssertEqual(quotas([3, 1], [24, 8], 100, first), [24, 8])
         XCTAssertEqual(quotas([1, 1], [10, 10], 4, first), [2, 2])
         XCTAssertEqual(quotas([1, 1], [1, 10], 4, first), [1, 3])
+    }
+}
+
+// MARK: Ported from the web app's tests for PR #11 (map recommendations, subjects, merges)
+
+final class RecommendationTests: XCTestCase {
+    let firstStage = "stage:\(u1)\nT1", secondStage = "stage:\(u1)\nT2"
+    let due = noon + 3 * day
+    var pass: Study { playStage(.empty, "stage:\(u1)\nT1", true, true, noon) }
+
+    func testDueFailedAndUnsureReviewsKeepStarsAndAccess() {
+        XCTAssertEqual(statusOf(nodes, pass, due)[firstStage]?.current, true)
+        XCTAssertEqual(statusOf(nodes, pass, due)[firstStage]?.due, true)
+        for right in [false, true] {
+            let failed = playStage(pass, firstStage, right, false, due)
+            let later = due + 90 * day
+            let st = statusOf(nodes, failed, later)
+            XCTAssertEqual(st[firstStage]?.current, true)
+            XCTAssertEqual(st[firstStage]?.passed, true)
+            XCTAssertEqual(st[firstStage]?.stars, 2)
+            XCTAssertEqual(st[firstStage]?.needsReview, true)
+            XCTAssertEqual(st[secondStage]?.unlocked, true)
+            XCTAssertEqual(nextRound(mapPack, mapBank, failed, later)?.topic.topic, "T1")
+            let fixed = playStage(failed, firstStage, true, true, later)
+            XCTAssertEqual(statusOf(nodes, fixed, later)[firstStage]?.needsReview, false)
+            XCTAssertEqual(statusOf(nodes, fixed, later)[firstStage]?.stars, 3)
+            XCTAssertEqual(statusOf(nodes, fixed, later)[secondStage]?.current, true)
+        }
+    }
+
+    func testNextTopicOpensAfterTwoMissesButTheBossWaits() {
+        let failed = playStage(playStage(.empty, firstStage, false, true, noon), firstStage, false, true, noon + 1)
+        XCTAssertEqual(statusOf(nodes, failed, noon + 2)[secondStage]?.current, true)
+        XCTAssertEqual(nextRound(mapPack, mapBank, failed, noon + 2)?.topic.topic, "T2")
+        let after = playStage(failed, secondStage, true, true, noon + 3)
+        XCTAssertEqual(statusOf(nodes, after, noon + 4)[firstStage]?.weak, true)
+        XCTAssertEqual(statusOf(nodes, after, noon + 4)[firstStage]?.current, true)
+        XCTAssertEqual(statusOf(nodes, after, noon + 4)["boss:\(u1)"]?.unlocked, false)
+    }
+
+    func testFailedBossStaysOpenAndItsMissedTopicComesFirst() {
+        var study = playStage(.empty, firstStage, true, true, noon)
+        study = playStage(study, secondStage, true, true, noon + 1)
+        study = sit(study, "boss:\(u1)", false, noon + 2)
+        let st = statusOf(nodes, study, noon)
+        XCTAssertEqual(st["boss:\(u1)"]?.current, false)
+        XCTAssertEqual(st["boss:\(u1)"]?.unlocked, true)
+        XCTAssertEqual(st.values.filter { $0.current && $0.needsReview }.count, 1)
+    }
+
+    func testAMissOnAPassedExamComesBack() {
+        let result = finishExam(pass, ExamResult(id: "boss:\(u1)", at: noon + 1, answers: (1...5).map {
+            ExamAnswer(id: "T1-\($0)", topic: "T1", unit: u1, right: $0 != 1)
+        }))
+        XCTAssertEqual(statusOf(nodes, result, noon + 2)[firstStage]?.current, true)
+        XCTAssertEqual(statusOf(nodes, result, noon + 2)[firstStage]?.needsReview, true)
+        let review = stageRound(mapPack.topics[0], mapBank, result, noon + 2, first)
+        XCTAssertEqual(review.mode, .angle)
+        XCTAssertEqual(review.question?.id, "T1-6")
+    }
+
+    func testSubjectsStayApart() {
+        let study = pass
+        let demo = progressFile(study, noon, subject: "demo")
+        XCTAssertEqual(readProgressFile(demo, subject: "demo"), study)
+        XCTAssertNil(readProgressFile(demo))
+        XCTAssertNil(readProgressFile(progressFile(study, noon), subject: "demo"))
+        let legacy = #"{"format":"study-studio-progress","schemaVersion":1,"study":{"results":[],"shown":[]}}"#
+        XCTAssertEqual(readProgressFile(Data(legacy.utf8)), .empty)
+        XCTAssertNil(readProgressFile(Data(legacy.utf8), subject: "demo"))
+        let null = #"{"format":"study-studio-progress","schemaVersion":1,"subject":null,"study":{"results":[],"shown":[]}}"#
+        XCTAssertNil(readProgressFile(Data(null.utf8)))
+    }
+
+    func testLegacyCardHistoriesMergeLikeTheWeb() {
+        let older = Study(shown: ["a", "b", "a", "c", "b"])
+        let newer = Study(shown: older.shown + ["c", "a"])
+        XCTAssertEqual(mergeStudy(.empty, older), older)
+        XCTAssertEqual(mergeStudy(older, newer), newer)
+        XCTAssertEqual(mergeStudy(newer, older), newer)
+        let other = Study(shown: ["b", "a", "d", "a"])
+        let merged = mergeStudy(newer, other)
+        XCTAssertEqual(merged.shown, ["a", "b", "a", "d", "c", "b", "c", "a"])
+        XCTAssertEqual(mergeStudy(other, newer), merged)
+        XCTAssertEqual(mergeStudy(merged, other), merged)
+    }
+
+    func testSameMillisecondAnswersOnTwoDevicesBothStay() {
+        let r = CheckResult(topic: "Apples", questionId: "q1", right: true, sure: true, at: 1000)
+        let a = Study(results: [r]), b = Study(results: [CheckResult(topic: "Apples", questionId: "q1", right: false, sure: true, at: 1000)])
+        let merged = mergeStudy(a, b)
+        XCTAssertEqual(merged.results.count, 2)
+        XCTAssertEqual(mergeStudy(b, a), merged)
+        XCTAssertEqual(mergeStudy(merged, b), merged)
+        var x = r; x.eventId = String(repeating: "a", count: 32)
+        var y = r; y.eventId = String(repeating: "b", count: 32)
+        XCTAssertEqual(mergeStudy(Study(results: [x]), Study(results: [y])).results.count, 2)
+        XCTAssertEqual(mergeStudy(Study(results: [x]), Study(results: [x])).results.count, 1)
+    }
+}
+
+// MARK: Fill-the-blank pictures (same cases as test/blanks.test.ts)
+
+private func drawing(_ a: String, _ b: String) -> String {
+    ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80">"##
+        + ##"<text x="10" y="20">Plant <tspan font-weight="900" fill="#2fb35b">"## + a + "</tspan> first</text>"
+        + ##"<text x="10" y="50">then <tspan font-weight="900" fill="#e8870e">"## + b + "</tspan> daily</text></svg>"
+}
+private func explainCard(_ id: String, _ image: String? = nil) -> Card {
+    Card(id: id, kind: .explain, prompt: "Idea \(id)", choices: ["Got it", "Say more"], answer: 0, why: "", image: image)
+}
+private func askCard(_ id: String, _ angle: Bool = false) -> Card {
+    Card(id: id, kind: .pick, prompt: "Question \(id)", choices: ["a", "b", "c"], answer: 0, why: "Because.", angle: angle)
+}
+private let garden = TopicPack(unit: "Study Unit 1: Garden", topic: "Seeds", cards: [
+    askCard("g1"), explainCard("e1", drawing("seeds", "water")), explainCard("e2", drawing("light", "soil")), askCard("g2"),
+    askCard("a1", true), askCard("a2", true),
+])
+
+final class BlankTests: XCTestCase {
+    func testKeywords() {
+        XCTAssertEqual(keywords(drawing("seeds", "water")), ["seeds", "water"])
+        XCTAssertEqual(keywords(drawing("Seeds", "seeds")), ["Seeds"])
+        XCTAssertEqual(keywords(drawing("§", "water")), ["water"])
+    }
+
+    func testOneWordHidden() {
+        let out = blankDrawing(drawing("seeds", "water"), "water")
+        XCTAssertTrue(out.contains(">_____</tspan>"))
+        XCTAssertTrue(out.contains(">seeds</tspan>"))
+        XCTAssertNotNil(cardImage(Card(id: "x#blank", kind: .pick, prompt: "", choices: [], answer: 0, why: "", image: out)))
+        XCTAssertNil(cardImage(Card(id: "x", kind: .pick, prompt: "", choices: [], answer: 0, why: "", image: out)))
+    }
+
+    func testStableQuestion() {
+        let card = blankCard(garden, garden.cards[1])!
+        XCTAssertEqual(card.id, "e1#blank")
+        let word = ["seeds", "water"][Int(stableHash("e1") % 2)]
+        XCTAssertEqual(card.choices[card.answer], word)
+        XCTAssertEqual(Set(card.choices).count, 3)
+        XCTAssertTrue(card.choices.filter { $0 != word }.allSatisfy { $0 == "light" || $0 == "soil" })
+        XCTAssertEqual(blankCard(garden, garden.cards[1]), card)
+        // FNV-1a gives the same numbers as JavaScript's Math.imul version
+        XCTAssertEqual(stableHash(""), 2_166_136_261)
+        XCTAssertEqual(stableHash("a"), 3_826_002_220)
+    }
+
+    func testTooFewWordsAndUnseen() {
+        let lonely = TopicPack(unit: "U", topic: "T", cards: [explainCard("e1", drawing("seeds", "water")), explainCard("e3")])
+        XCTAssertNil(blankCard(lonely, lonely.cards[0]))
+        XCTAssertEqual(seenBlanks(garden, []), [])
+        XCTAssertEqual(seenBlanks(garden, ["e2"]).map(\.id), ["e2#blank"])
+    }
+
+    func testReviewEndsWithAPicture() {
+        let at: Millis = 1_768_003_200_000
+        let study = Study(results: [CheckResult(topic: "Seeds", questionId: "q1", unit: garden.unit,
+                                                shown: ["g1", "e1", "e2", "g2"], right: true, sure: true, at: at - 1000)],
+                          shown: ["g1", "e1", "e2", "g2"])
+        let round = stageRound(garden, nil, study, at)
+        XCTAssertEqual(round.mode, .review)
+        XCTAssertTrue(round.cards.last!.isBlank)
+        XCTAssertFalse(stageRound(garden, nil, .empty, at).cards.contains { $0.isBlank })
     }
 }

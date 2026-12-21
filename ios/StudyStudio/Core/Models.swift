@@ -51,35 +51,51 @@ public struct Bank: Codable, Hashable, Sendable {
 
 /// The answer to a round's one check question.
 public struct CheckResult: Codable, Hashable, Sendable {
+    /// Tells apart identical answers recorded at the same instant on two devices. Missing on older records.
+    public var eventId: String?
     public var topic: String
     public var questionId: String
+    /// Missing on records saved before courses could repeat topic names
+    public var unit: String?
+    /// The round's card ids. Missing on older records, whose cards are only in `Study.shown`.
+    public var shown: [String]?
     public var right: Bool
     public var sure: Bool
     public var at: Millis
 
-    public init(topic: String, questionId: String, right: Bool, sure: Bool, at: Millis) {
-        self.topic = topic; self.questionId = questionId; self.right = right; self.sure = sure; self.at = at
+    public init(eventId: String? = nil, topic: String, questionId: String, unit: String? = nil, shown: [String]? = nil,
+                right: Bool, sure: Bool, at: Millis) {
+        self.eventId = eventId; self.topic = topic; self.questionId = questionId; self.unit = unit; self.shown = shown
+        self.right = right; self.sure = sure; self.at = at
     }
 }
 
 public struct ExamAnswer: Codable, Hashable, Sendable {
     public var id: String
     public var topic: String
+    public var unit: String?
     public var right: Bool
 
-    public init(id: String, topic: String, right: Bool) { self.id = id; self.topic = topic; self.right = right }
+    public init(id: String, topic: String, unit: String? = nil, right: Bool) {
+        self.id = id; self.topic = topic; self.unit = unit; self.right = right
+    }
 }
 
 /// One sitting of a boss, tower or castle: each question and whether it was answered right
 public struct ExamResult: Codable, Hashable, Sendable {
+    public var eventId: String?
     public var id: String
     public var at: Millis
     public var answers: [ExamAnswer]
 
-    public init(id: String, at: Millis, answers: [ExamAnswer]) { self.id = id; self.at = at; self.answers = answers }
+    public init(eventId: String? = nil, id: String, at: Millis, answers: [ExamAnswer]) {
+        self.eventId = eventId; self.id = id; self.at = at; self.answers = answers
+    }
 }
 
 public struct Study: Codable, Hashable, Sendable {
+    /// Ungraded evidence (teach-backs, cases, imported summaries) and prerequisite links. Never replayed as checks.
+    public var signals: [Signal]
     /// One per finished round, oldest first
     public var results: [CheckResult]
     /// Card ids in the order they were shown
@@ -87,22 +103,108 @@ public struct Study: Codable, Hashable, Sendable {
     /// Bosses, towers and the castle taken on the map. Missing in records saved before the map.
     public var exams: [ExamResult]
 
-    public init(results: [CheckResult] = [], shown: [String] = [], exams: [ExamResult] = []) {
-        self.results = results; self.shown = shown; self.exams = exams
+    public init(results: [CheckResult] = [], shown: [String] = [], exams: [ExamResult] = [], signals: [Signal] = []) {
+        self.results = results; self.shown = shown; self.exams = exams; self.signals = signals
     }
 
-    enum CodingKeys: String, CodingKey { case results, shown, exams }
+    enum CodingKeys: String, CodingKey { case results, shown, exams, signals }
 
+    /// The same checks as the web app: a record that fails any of them is refused whole.
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        results = try c.decode([CheckResult].self, forKey: .results)
-        shown = try c.decode([String].self, forKey: .shown)
-        exams = try c.decodeIfPresent([ExamResult].self, forKey: .exams) ?? []
+        let value = try JSONValue(from: decoder)
+        guard let study = validateStudy(value) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a study record"))
+        }
+        self = study
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(results, forKey: .results)
+        try c.encode(shown, forKey: .shown)
+        try c.encode(exams, forKey: .exams)
+        if !signals.isEmpty { try c.encode(signals, forKey: .signals) }
     }
 }
 
 public extension Study {
     static let empty = Study()
+}
+
+private let eventPattern = try! NSRegularExpression(pattern: "^[0-9a-f]{32}$")
+
+func isEventId(_ s: String) -> Bool {
+    eventPattern.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
+}
+
+/// A number JavaScript accepts as a date
+func timeValue(_ v: JSONValue?) -> Millis? {
+    guard let n = v?.number, n.isFinite, abs(n) <= 8.64e15, n == n.rounded() else { return nil }
+    return Int(n)
+}
+
+private func optionalString(_ v: JSONValue?) -> (ok: Bool, value: String?) {
+    guard let v else { return (true, nil) }
+    if let s = v.string { return (true, s) }
+    return (false, nil)
+}
+
+private func strings(_ v: JSONValue?) -> [String]? {
+    guard let a = v?.array else { return nil }
+    var out: [String] = []
+    for x in a { guard let s = x.string else { return nil }; out.append(s) }
+    return out
+}
+
+private func eventIdOf(_ v: JSONValue) -> (ok: Bool, value: String?) {
+    guard let e = v["eventId"] else { return (true, nil) }
+    guard let s = e.string, isEventId(s) else { return (false, nil) }
+    return (true, s)
+}
+
+private func readResult(_ v: JSONValue) -> CheckResult? {
+    guard v.isObject else { return nil }
+    let event = eventIdOf(v), unit = optionalString(v["unit"])
+    guard event.ok, unit.ok, let topic = v["topic"]?.string, let questionId = v["questionId"]?.string,
+          let at = timeValue(v["at"]), let right = v["right"]?.bool, let sure = v["sure"]?.bool else { return nil }
+    var shown: [String]?
+    if let s = v["shown"] { guard let list = strings(s) else { return nil }; shown = list }
+    return CheckResult(eventId: event.value, topic: topic, questionId: questionId, unit: unit.value, shown: shown,
+                       right: right, sure: sure, at: at)
+}
+
+private func readExam(_ v: JSONValue) -> ExamResult? {
+    guard v.isObject else { return nil }
+    let event = eventIdOf(v)
+    guard event.ok, let id = v["id"]?.string, let at = timeValue(v["at"]), let list = v["answers"]?.array else { return nil }
+    var answers: [ExamAnswer] = []
+    for a in list {
+        let unit = optionalString(a["unit"])
+        guard a.isObject, unit.ok, let aid = a["id"]?.string, let topic = a["topic"]?.string, let right = a["right"]?.bool
+        else { return nil }
+        answers.append(ExamAnswer(id: aid, topic: topic, unit: unit.value, right: right))
+    }
+    return ExamResult(eventId: event.value, id: id, at: at, answers: answers)
+}
+
+/// The checks that protect the store and every transfer. nil when anything is malformed.
+public func validateStudy(_ value: JSONValue?) -> Study? {
+    guard let value, value.isObject, let rawResults = value["results"]?.array, let shown = strings(value["shown"])
+    else { return nil }
+    var results: [CheckResult] = []
+    for r in rawResults { guard let ok = readResult(r) else { return nil }; results.append(ok) }
+    var exams: [ExamResult] = []
+    if let e = value["exams"] {
+        guard let list = e.array else { return nil }
+        for x in list { guard let ok = readExam(x) else { return nil }; exams.append(ok) }
+    }
+    // Rounds with card ids must account for the tail of the flat history.
+    let tail = results.flatMap { $0.shown ?? [] }
+    let offset = shown.count - tail.count
+    if offset < 0 || tail.enumerated().contains(where: { $0.element != shown[offset + $0.offset] }) { return nil }
+    var signals: [Signal] = []
+    if let s = value["signals"] { guard let parsed = parseSignals(s) else { return nil }; signals = parsed }
+    return Study(results: results, shown: shown, exams: exams, signals: signals)
 }
 
 // MARK: Small helpers shared by the engine

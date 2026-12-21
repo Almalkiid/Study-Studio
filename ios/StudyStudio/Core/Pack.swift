@@ -92,7 +92,7 @@ func isPlainDrawing(_ s: String) -> Bool {
 
 /// The drawing to show on a card, or nothing. Checked again here because a pack kept on the device may predate the check.
 public func cardImage(_ card: Card) -> String? {
-    guard card.kind == .explain, let image = card.image, image.count <= imageMax, isPlainDrawing(image) else { return nil }
+    guard card.kind == .explain || card.id.hasSuffix("#blank"), let image = card.image, image.utf16.count <= imageMax, isPlainDrawing(image) else { return nil }
     return image
 }
 

@@ -27,16 +27,29 @@ public struct MapNode: Hashable, Identifiable, Sendable {
     public var topicName: String?
     /// Its number on the path, counted from 1 in each world
     public var number: Int
-    /// False while cards are missing. It does not block the path.
+    /// False while cards are missing, or a challenge lacks questions. It does not block the path.
     public var playable: Bool
+    /// A challenge the bank cannot fill: questions it has, and needs
+    public var shortfall: (available: Int, required: Int)?
+    /// A stage's check questions. Only these are eligible for scheduled reviews.
+    public var checkIds: [String]?
+
+    public static func == (a: MapNode, b: MapNode) -> Bool {
+        a.id == b.id && a.playable == b.playable && a.topic == b.topic && a.number == b.number && a.world == b.world
+    }
+    public func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 public struct NodeStatus: Hashable, Sendable {
+    public var progress: ConceptProgress?
     public var passed = false
     /// 0–3 for a stage: passed, passed on the first try, passed its review three days later
     public var stars = 0
-    /// A passed stage whose review is due
+    /// A stage whose review is due
     public var due = false
+    /// A stage being learned again after a miss or unsure answer
+    public var needsReview = false
+    public var weak = false
     public var unlocked = false
     /// The next stop to play
     public var current = false
@@ -63,17 +76,18 @@ func unitNumber(_ unit: String) -> Int {
 }
 
 /// The whole path, built from the question bank: what can be played comes from the card packs.
-public func buildMap(_ bank: Bank, _ pack: Pack) -> [MapNode] {
+public func buildMap(_ bank: Bank, _ pack: Pack, includeCastle: Bool = true) -> [MapNode] {
     var cards: [String: TopicPack] = [:]
     for t in pack.topics where cards[t.key] == nil { cards[t.key] = t }
     var nodes: [MapNode] = []
     let worlds = bank.sections.filter { s in bank.questions.contains { $0.section == s.name } }
     for (world, section) in worlds.enumerated() {
         var number = 0
-        func add(_ id: String, _ kind: NodeKind, unit: String?, topic: TopicPack?, topicName: String?, playable: Bool) {
+        func add(_ id: String, _ kind: NodeKind, unit: String?, topic: TopicPack?, topicName: String?, playable: Bool,
+                 checkIds: [String]? = nil) {
             number += 1
             nodes.append(MapNode(id: id, kind: kind, world: world, worldName: section.name, unit: unit, topic: topic,
-                                 topicName: topicName, number: number, playable: playable))
+                                 topicName: topicName, number: number, playable: playable, checkIds: checkIds))
         }
         let inWorld = bank.questions.filter { $0.section == section.name }
         let units = inWorld.map(\.unit).uniqued().stableSorted { unitNumber($0) < unitNumber($1) }
@@ -81,7 +95,9 @@ public func buildMap(_ bank: Bank, _ pack: Pack) -> [MapNode] {
             let topics = inWorld.filter { $0.unit == unit }.map(\.topic).uniqued()
             for name in topics {
                 let topic = cards["\(unit)\n\(name)"]
-                add("stage:\(unit)\n\(name)", .stage, unit: unit, topic: topic, topicName: name, playable: topic != nil)
+                let ids = inWorld.filter { $0.unit == unit && $0.topic == name }.map(\.id)
+                add("stage:\(unit)\n\(name)", .stage, unit: unit, topic: topic, topicName: name, playable: topic != nil,
+                    checkIds: ids)
             }
             add("boss:\(unit)", .boss, unit: unit, topic: nil, topicName: nil,
                 playable: topics.allSatisfy { cards["\(unit)\n\($0)"] != nil })
@@ -90,8 +106,15 @@ public func buildMap(_ bank: Bank, _ pack: Pack) -> [MapNode] {
         let whole = nodes.filter { $0.world == world && $0.kind == .boss }.allSatisfy(\.playable)
         add("tower:\(section.name)", .tower, unit: nil, topic: nil, topicName: nil, playable: whole)
         let allTowers = nodes.filter { $0.kind == .tower }.allSatisfy(\.playable)
-        if world == worlds.count - 1 {
+        if includeCastle && world == worlds.count - 1 {
             add("castle", .castle, unit: nil, topic: nil, topicName: nil, playable: allTowers)
+        }
+    }
+    for i in nodes.indices where nodes[i].kind != .stage && nodes[i].playable {
+        let a = examAvailability(nodes[i], bank)
+        if !a.ready {
+            nodes[i].shortfall = (a.available, a.required)
+            nodes[i].playable = false
         }
     }
     return nodes
@@ -115,31 +138,50 @@ public func examPasses(_ result: ExamResult) -> Bool {
     return share >= rule(result.id, nil).pass - 1e-9
 }
 
-/// Where every stop stands: passed, stars, due, and whether it is open.
+/// A stable game reward, independent of the memory schedule.
+let thirdStarAfter: Millis = 3 * 86_400_000
+
+/// Where every stop stands: passed, stars, review state, whether it is open, and which to play next.
 public func statusOf(_ nodes: [MapNode], _ study: Study, _ now: Millis) -> [String: NodeStatus] {
     var out: [String: NodeStatus] = [:]
     var open = true
-    var currentFound = false
+    var bestId: String?
+    var rank = Double.infinity
+    var deferred = false
     for n in nodes {
         var st = NodeStatus()
-        if n.kind == .stage {
-            let own = study.results.filter { $0.topic == n.topicName }
+        let progress = n.topic.map { conceptProgress(study, $0, now, n.checkIds) }
+        let state = progress?.state ?? .new
+        if n.kind == .stage, let topic = n.topic {
+            let target = Target(topic)
+            let own = study.results.filter { matches(target, topic: $0.topic, unit: $0.unit) }
             if let firstIndex = own.firstIndex(where: { $0.right && $0.sure }) {
-                let firstPass = own[firstIndex]
+                let first = own[firstIndex]
                 st.passed = true
-                let reviewed = own.contains { $0.right && $0.sure && $0.at - firstPass.at >= reviewAfter }
-                st.stars = 1 + (firstIndex == 0 ? 1 : 0) + (reviewed ? 1 : 0)
-                st.due = topicState(study, n.topicName!, now) == .due
+                let later = own.contains { $0.right && $0.sure && $0.at - first.at >= thirdStarAfter }
+                st.stars = 1 + (firstIndex == 0 ? 1 : 0) + (later ? 1 : 0)
             }
-        } else {
+        } else if n.kind != .stage {
             st.passed = study.exams.contains { $0.id == n.id && examPasses($0) }
+            if deferred { open = false }
         }
-        st.unlocked = open && n.playable
-        st.current = st.unlocked && !st.passed && !currentFound
-        if st.current { currentFound = true }
+        // Direct practice must leave an open review, even where the path has not reached this stage.
+        st.unlocked = n.playable && (open || st.passed || (progress != nil && state != .new))
+        st.progress = progress
+        st.due = state == .due
+        st.needsReview = state == .learning || state == .weak
+        st.weak = state == .weak
         out[n.id] = st
-        if n.playable && !st.passed { open = false }
+        if st.unlocked && (n.kind == .stage || !st.passed) {
+            let next = progress?.priority ?? 4
+            if next < rank { bestId = n.id; rank = next }
+        }
+        // After two misses another stage in this unit opens, but the boss still needs a pass.
+        if n.playable && !st.passed {
+            if state == .weak { deferred = true } else { open = false }
+        }
     }
+    if let bestId { out[bestId]?.current = true }
     return out
 }
 
@@ -157,8 +199,36 @@ func mixed(_ groups: [[Question]], _ count: Int, _ uses: [String: Int], _ random
     return shuffled(out, random)
 }
 
-/// The questions for a boss (its unit), a tower (its world) or the castle (the whole exam, weighted by section).
+/// Counts and draws from the same pool, including for older imports with repeated ids or sections.
+private func examPool(_ node: MapNode, _ bank: Bank) -> (questions: [Question], sections: [(String, Double)], required: Int) {
+    var sections: [(String, Double)] = []
+    for s in bank.sections where s.weight.isFinite && s.weight > 0 {
+        if let i = sections.firstIndex(where: { $0.0 == s.name }) { sections[i].1 = s.weight } else { sections.append((s.name, s.weight)) }
+    }
+    var seen = Set<String>()
+    let questions = bank.questions.filter { q in
+        if node.kind == .stage { return false }
+        if node.kind == .castle ? !sections.contains(where: { $0.0 == q.section }) : q.section != node.worldName { return false }
+        if node.kind == .boss && q.unit != node.unit { return false }
+        let id = q.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        if id.isEmpty || seen.contains(id) { return false }
+        if q.options.count < 2 || q.answer < 0 || q.answer >= q.options.count { return false }
+        seen.insert(id)
+        return true
+    }
+    return (questions, sections, rule(node.id, bank).size)
+}
+
+public func examAvailability(_ node: MapNode, _ bank: Bank) -> (available: Int, required: Int, ready: Bool) {
+    let p = examPool(node, bank)
+    return (p.questions.count, p.required, p.questions.count >= p.required)
+}
+
+/// A complete sitting for a boss (its unit), a tower (its world) or the castle (the whole exam, weighted by section).
+/// Empty when the bank cannot supply enough distinct questions.
 public func pickExam(_ bank: Bank, _ node: MapNode, _ study: Study, _ random: Random = systemRandom) -> [Question] {
+    let (questions, sections, required) = examPool(node, bank)
+    if questions.count < required { return [] }
     var uses: [String: Int] = [:]
     for r in study.results { uses[r.questionId, default: 0] += 1 }
     for e in study.exams { for a in e.answers { uses[a.id, default: 0] += 1 } }
@@ -166,14 +236,12 @@ public func pickExam(_ bank: Bank, _ node: MapNode, _ study: Study, _ random: Ra
         qs.map(\.topic).uniqued().map { t in qs.filter { $0.topic == t } }
     }
     if node.kind == .castle {
-        let sections = bank.sections.map { s in bank.questions.filter { $0.section == s.name } }
-        let counts = quotas(bank.sections.map(\.weight), sections.map(\.count), Exams.castle.size, random)
-        return shuffled(sections.enumerated().flatMap { i, qs in mixed(byTopic(qs), counts[i], uses, random) }, random)
+        let groups = sections.map { s in questions.filter { $0.section == s.0 } }
+        let counts = quotas(sections.map(\.1), groups.map(\.count), required, random)
+        let picked = groups.enumerated().flatMap { i, qs in mixed(byTopic(qs), counts[i], uses, random) }
+        return picked.count == required ? shuffled(picked, random) : []
     }
-    let pool = node.kind == .boss
-        ? bank.questions.filter { $0.unit == node.unit }
-        : bank.questions.filter { $0.section == node.worldName }
-    return mixed(byTopic(pool), rule(node.id, bank).size, uses, random)
+    return mixed(byTopic(questions), required, uses, random)
 }
 
 public func finishExam(_ study: Study, _ result: ExamResult) -> Study {
