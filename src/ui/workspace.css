@@ -17,7 +17,7 @@
     gap: 6px;
     padding: 9px 3px;
     border-radius: 14px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 650;
     background: transparent;
     border: 0;
@@ -33,10 +33,10 @@
 .workspace .back-subject { flex: none; }
 .workspace > h1:focus { outline: 0; }
 @media (min-width: 620px) {
-    .learning-nav button { flex-direction: row; min-height: 48px; gap: 9px; font-size: 15px; }
+    .learning-nav button { flex-direction: row; min-height: 48px; gap: 9px; font-size: 0.9375rem; }
 }
 @media (max-width: 395px) {
-    .learning-nav button { font-size: 12px; }
+    .learning-nav button { font-size: 0.75rem; }
     .workspace.page { padding-inline: 14px; }
 }
 

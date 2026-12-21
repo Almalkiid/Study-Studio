@@ -1,3 +1,4 @@
+import "@fontsource-variable/nunito/wght.css";
 import "./app.css";
 import "./feed.css";
 

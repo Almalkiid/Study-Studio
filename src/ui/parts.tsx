@@ -10,6 +10,7 @@ const PATHS = {
     retest: "M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5",
     book: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19M9 7h6",
     save: "M12 4v11M7 10l5 5 5-5M5 20h14", restore: "M12 20V9M7 14l5-5 5 5M5 4h14",
+    sound: "M4 9v6h4l5 4V5L8 9zM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11", stop: "M6 6h12v12H6z",
     settings: "M4 7h10M18 7h2M4 17h2M10 17h10M18 7a2 2 0 1 0-4 0 2 2 0 0 0 4 0M10 17a2 2 0 1 0-4 0 2 2 0 0 0 4 0",
 };
 
@@ -43,7 +44,9 @@ export function Bloom({ total, marks }: { total: number; marks: boolean[] }) {
             <path d={dots(undefined)} stroke={paint} stroke-width={size * 0.85} opacity={marks.length === 0 ? 0.95 : 0.75} />
             <path d={right} stroke={paint} stroke-width={size * 2.2} opacity="0.16" />
             <path d={right} stroke="var(--lit)" stroke-width={size * 1.2} />
+            {/* A miss is a ring, so it does not rely on colour */}
             <path d={dots(false)} stroke="var(--miss)" stroke-width={size * 1.2} />
+            <path d={dots(false)} stroke="#2c2163" stroke-width={size * 0.6} />
         </svg>
     );
 }
@@ -86,7 +89,7 @@ export function FileButton(p: {
 
 /** Hands a file to the person: the share sheet where the device offers one, a download link otherwise. */
 export async function saveFile(name: string, text: string): Promise<void> {
-    const file = new File([text], name, { type: name.endsWith(".md") ? "text/markdown" : "application/json" });
+    const file = new File([text], name, { type: name.endsWith(".md") ? "text/markdown" : name.endsWith(".ics") ? "text/calendar" : "application/json" });
     if (navigator.canShare?.({ files: [file] })) {
         try {
             await navigator.share({ files: [file] });

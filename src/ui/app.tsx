@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, statusOf } from "../core/map";
+import { buildMap, examPasses, examRule, finishExam, type MapNode, missedTopics, pickExam, skipTest, statusOf, unitTest, unitTestKind } from "../core/map";
 import { type Card, type CardKind, type Pack, cardImage, readPackFile } from "../core/pack";
 import { DAILY_GOAL, type ExamResult, finishRound, type Round, roundsToday, resolveUnits, stageRound, type Study } from "../core/rounds";
 import { newEventId, readProgressFile } from "../core/progress-file";
@@ -18,7 +18,10 @@ import { BookBuilder } from "./books";
 import type { SignalInput } from "../core/signals";
 import { Coach } from "./coach";
 import { AuditPreview, CaseLab, Run as CaseRun } from "./cases";
-import { Guide } from "./guide";
+import { Cheer, Guide } from "./guide";
+import { settings, SettingsCard } from "./settings";
+import { chime } from "./sounds";
+import { cardText, questionText, Speak, speak, stopSpeech } from "./speech";
 import { LearningNav, Workspace, type Activity } from "./workspace";
 import { Tutor } from "./tutor";
 import { LessonLab } from "./simulations";
@@ -39,6 +42,9 @@ export function mount(root: Element) {
 /** One answer of this run. Kept here because answers from another device can arrive in the record at any time. */
 interface Answer { right: boolean; sure: boolean }
 
+/** A missed question and what was chosen, listed after a test that marks nothing on the way */
+interface Miss { question: Question; chosen: number }
+
 type Screen =
     | { name: "map" }
     | { name: "lab" }
@@ -49,12 +55,12 @@ type Screen =
     | { name: "step"; rounds: Round[]; answers: Answer[] }
     | { name: "case"; stop: NonNullable<ReturnType<typeof caseStop>> }
     | { name: "exam"; node: MapNode; questions: Question[] }
-    | { name: "exam-done"; node: MapNode; result: ExamResult }
+    | { name: "exam-done"; node: MapNode; result: ExamResult; missed: Miss[] }
     | { name: "done" };
 
 /** The button that was pressed is gone, so the keyboard and screen reader start at the new heading. */
 function focusHeading() {
-    const heading = document.querySelector<HTMLElement>("main h1, main h2");
+    const heading = document.querySelector<HTMLElement>("main h1, main h2, main .huge");
     if (!heading) return;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
@@ -96,7 +102,7 @@ function Session({ data, subject, onExit, update, keep, onMerge, onArchive, onIm
     const [screen, setScreen] = useState<Screen>({ name: "map" });
     useEffect(() => {
         scrollTo(0, 0);
-        if (["check", "again", "step", "case"].includes(screen.name)) focusHeading();
+        if (["check", "again", "step", "case", "exam-done", "done"].includes(screen.name)) focusHeading();
     }, [screen]);
     const { bank, study, pack, readFailed } = data;
     const play = (node: MapNode) => {
@@ -169,16 +175,16 @@ function Session({ data, subject, onExit, update, keep, onMerge, onArchive, onIm
         </main>;
     }
     if (screen.name === "exam") {
-        return <Exam node={screen.node} questions={screen.questions} onClose={toMap} onFinish={(result) => {
+        return <Exam node={screen.node} questions={screen.questions} onClose={toMap} onFinish={(result, picks) => {
             keep(finishExam(study, result));
-            const missed = new Set(result.answers.filter((a) => !a.right).map((a) => a.id));
-            const finish: Screen = { name: "exam-done", node: screen.node, result };
-            // A unit review ends once each missed question has been seen again. Longer sets go straight to the result.
-            setScreen(screen.node.kind === "boss" && missed.size > 0
-                ? { name: "again", questions: screen.questions.filter((q) => missed.has(q.id)), finish } : finish);
+            const missed = screen.questions.flatMap((question, i) => picks[i] === question.answer ? [] : [{ question, chosen: picks[i] }]);
+            const finish: Screen = { name: "exam-done", node: screen.node, result, missed };
+            // A unit review ends once each missed question has been seen again. Longer sets and the two tests go straight to the result.
+            setScreen(screen.node.kind === "boss" && !unitTestKind(screen.node.id) && missed.length > 0
+                ? { name: "again", questions: missed.map((m) => m.question), finish } : finish);
         }} />;
     }
-    if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} onMap={toMap} onAgain={() => play(screen.node)} />;
+    if (screen.name === "exam-done") return <ExamDone bank={bank!} node={screen.node} result={screen.result} missed={screen.missed} onMap={toMap} onAgain={() => play(screen.node)} />;
     if (screen.name === "done") return <Done study={study} onMore={playCurrent} onHome={toMap} />;
     return <Home onOpen={onOpen} onImport={onImport} bank={bank} study={study} pack={pack} readFailed={readFailed} onPlay={play} onRound={playRound}
         onFix={(rounds) => ask(rounds)} onCase={(stop) => setScreen({ name: "case", stop })}
@@ -228,6 +234,10 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, 
                         if (item) { item.open = true; item.scrollIntoView(); item.querySelector("summary")?.focus(); }
                     }}>Concepts</button>}
                     <button class="file-shortcut" onClick={() => document.getElementById("files")?.scrollIntoView()}>My files</button>
+                    <IconButton name="settings" label="Settings" onClick={() => {
+                        const card = document.querySelector<HTMLDetailsElement>("#settings");
+                        if (card) { card.open = true; card.scrollIntoView(); card.querySelector("summary")?.focus(); }
+                    }} />
                 </div>
             </header>
             <h1>{pack?.subject ?? bank?.name ?? "CIA Part 2"}</h1>
@@ -327,6 +337,7 @@ function Home({ bank, study, pack, readFailed, onPlay, onBank, onPack, subject, 
                     })()}><Tile icon="restore" title="Restore from a backup" hint="Bring back a saved copy" /></FileButton>
                 </div>
             </section>
+            <SettingsCard />
         </main>
     );
 }
@@ -347,6 +358,12 @@ const STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1
 const REPEAT = "M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5";
 const SHIFT = [0, 1, 2, 1, 0, -1, -2, -1];
 const WORLD_LAND = ["Forest", "Coast", "Highlands"];
+const GOLD_NAME = { won: "Gold", ready: "Passed, gold test ready", later: "Passed" };
+const GOLD_TEXT = {
+    won: "This one is gold: you still knew it on a later day.",
+    ready: "Does it still stick? 5 questions, no hints until the end. 4 right turns this unit gold.",
+    later: "Passed. The gold test opens tomorrow, to see what stays with you.",
+};
 const shortUnit = (unit: string) => unit.replace(/^Study Unit (\d+): /, "Unit $1 · ");
 
 /** The path: worlds (sections), areas (units) with their stages (topics) and a boss, a tower per world, the castle last. */
@@ -433,16 +450,18 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                                 const st = status.get(n.id)!;
                                 const area = n.unit !== null && n.unit !== lastUnit;
                                 if (n.unit !== null) lastUnit = n.unit;
-                                const state = !n.playable ? "soon" : st.current ? "current" : st.passed ? "passed" : st.unlocked ? "open" : "locked";
+                                const state = !n.playable ? "soon" : st.current ? "current" : st.passed ? (st.gold && st.gold !== "won" ? "cleared" : "passed") : st.unlocked ? "open" : "locked";
+                                const skip = area && skipTest(nodes, status, study, n.unit!, now);
                                 const shift = SHIFT[i % SHIFT.length];
                                 const side = shift > 0 || (shift === 0 && i % 16 < 8) ? "left" : "right";
                                 const title = n.kind === "boss" ? `Boss · ${shortUnit(n.unit!).split(" · ")[0]}` : n.kind === "tower" ? `World tower · ${n.worldName}`
                                     : n.kind === "castle" ? "Final castle · Practice set" : `Stage ${n.number} · ${n.topicName}`;
                                 const review = st.due || st.progress?.mastery === "Needs review";
                                 const icon = state === "locked" || state === "soon" ? (n.kind === "stage" ? STAR : n.kind === "castle" ? CROWN : TOWER)
-                                    : n.kind === "castle" ? CROWN : n.kind !== "stage" ? TOWER : review ? REPEAT : STAR;
+                                    : n.kind === "castle" || st.gold === "won" ? CROWN : n.kind !== "stage" ? TOWER : review ? REPEAT : STAR;
                                 return (
                                     <div key={n.id} class="stop-wrap">
+                                        {skip && <button class="skip-unit" onClick={() => onPlay(skip)}>Know this unit? Take the skip test</button>}
                                         {area && <div class="area"><span>{shortUnit(n.unit!)}</span></div>}
                                         {n.kind === "castle" && <div class="area"><span>The final exam</span></div>}
                                         {n.kind === "boss" && <SideStops unit={n.unit!} open={open} setOpen={setOpen} onFix={onFix}
@@ -452,10 +471,12 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                                         {i % 3 === 0 && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
                                         <div class={`stop${open === n.id ? " opened" : ""}${i === own.length - 1 ? " top" : ""}`} style={{ transform: `translateX(${shift * 48}px)`, "--shift": `${shift * 48}px` }}>
                                             {st.current && open !== n.id && <span class="start-bubble">{review ? "Review" : n.kind === "stage" ? "Start" : "Take it"}</span>}
-                                            <button class={`node ${n.kind} ${state}${review ? " due" : ""}`} aria-label={review ? `${title} · ${reason(n)}` : title} aria-expanded={open === n.id}
+                                            {st.gold === "ready" && open !== n.id && <span class="start-bubble">Gold test</span>}
+                                            <button class={`node ${n.kind} ${state}${review ? " due" : ""}`} aria-label={review ? `${title} · ${reason(n)}` : st.gold ? `${title} · ${GOLD_NAME[st.gold]}` : title} aria-expanded={open === n.id}
                                                 onClick={() => setOpen(open === n.id ? null : n.id)}>
                                                 <span class="face"><Glyph d={icon} /></span>
                                             </button>
+                                            {st.gold && <span class="stop-name">{st.gold === "won" ? "Gold" : "Passed"}</span>}
                                             {n.kind === "stage" && st.passed && (
                                                 <span class="stars">{[1, 2, 3].map((k) => <i key={k} class={k <= st.stars ? "on" : ""}><Glyph d={STAR} /></i>)}</span>
                                             )}
@@ -466,13 +487,14 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                                                         {n.shortfall ? `Needs ${n.shortfall.required} distinct questions. This bank has ${n.shortfall.available} available.`
                                                         : state === "soon" ? (n.unit === null ? "Opens once every unit before it has cards." : "Its cards are coming.")
                                                             : state === "locked" ? "Locked. Pass the stop before it first."
-                                                                : n.kind === "stage" ? (review ? reason(n) : st.passed ? `Passed with ${st.stars} of 3 stars. Play it again any time.` : "Guess, learn, then one question.")
-                                                                    : n.kind === "boss" ? "5 mixed questions from this unit. 4 right to pass."
+                                                                : n.kind === "stage" ? (review ? reason(n) : st.skipped ? "Skipped with a test. Play it any time." : st.passed ? `Passed with ${st.stars} of 3 stars. Play it again any time.` : "Guess, learn, then one question.")
+                                                                    : st.gold ? GOLD_TEXT[st.gold] : n.kind === "boss" ? "5 mixed questions from this unit. 4 right to pass."
                                                                         : n.kind === "tower" ? "Mixed questions from the whole world. 80% to pass."
                                                                             : "100 practice questions. The in-app goal is 75%."}
                                                     </span>
-                                                    {(state === "current" || state === "passed" || state === "open") && (
-                                                        <button class="main" onClick={() => onPlay(n)}>{n.kind === "stage" ? (st.passed ? "Practise again" : "Start") : st.passed ? "Take it again" : "Take it"}</button>
+                                                    {st.gold === "ready" && <button class="main" onClick={() => onPlay(unitTest("gold", n))}>Take the gold test</button>}
+                                                    {state !== "soon" && state !== "locked" && (
+                                                        <button class={st.gold === "ready" ? "again-link" : "main"} onClick={() => onPlay(n)}>{n.kind === "stage" ? (st.passed && !st.skipped ? "Practise again" : "Start") : st.gold === "ready" ? "Practise the boss again" : st.passed ? "Take it again" : "Take it"}</button>
                                                     )}
                                                 </div>
                                             )}
@@ -578,9 +600,23 @@ function FeedCard({ card, again, extra, book, topic, pick, onPick }: { card: Car
     const right = pick === card.answer;
     const kind = KIND[card.kind];
     const image = cardImage(card);
+    const spoken = cardText(card);
+    const article = useRef<HTMLElement>(null);
+    useEffect(() => {
+        if (done || !settings.read) return;
+        const seen = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { seen.disconnect(); speak(spoken); } }, { threshold: 0.6 });
+        seen.observe(article.current!);
+        return () => seen.disconnect();
+    }, [done]);
+    const choose = (i: number) => {
+        stopSpeech();
+        if (graded) chime(i === card.answer ? "right" : "wrong");
+        onPick(i);
+    };
     return (
-        <article class={`feed-card kind-${card.kind}`}>
+        <article class={`feed-card kind-${card.kind}`} ref={article}>
             <div class="row">
+                <Speak text={spoken} label="Read this card aloud" />
                 <span class="kind"><span class="glyph"><Glyph d={again ? REPEAT : kind.icon} /></span>{again ? "One more look" : kind.label}</span>
                 {card.page !== undefined && (
                     <button class="source" aria-label={`Source: page ${card.page}`} onClick={() => setSource(!source)}>
@@ -597,7 +633,7 @@ function FeedCard({ card, again, extra, book, topic, pick, onPick }: { card: Car
                 {card.choices.map((text, i) => {
                     const mark = !done || !graded ? "" : i === card.answer ? "right" : i === pick ? "wrong" : "dim";
                     return (
-                        <button class={`choice ${mark}`} key={i} aria-pressed={pick === i} disabled={done} onClick={() => onPick(i)}>
+                        <button class={`choice ${mark}`} key={i} aria-pressed={pick === i} disabled={done} onClick={() => choose(i)}>
                             <span>{text}</span>
                             {mark === "right" && <Glyph d={TICK} />}
                             {mark === "wrong" && <Glyph d={CROSS} />}
@@ -609,6 +645,7 @@ function FeedCard({ card, again, extra, book, topic, pick, onPick }: { card: Car
                 <div class={`reveal ${!graded ? "" : right ? "good" : "bad"}`}>
                     {graded && <b class="verdict"><Glyph d={right ? TICK : REPEAT} />{right ? "Correct" : "Not quite yet"}</b>}
                     <p>{card.why}</p>
+                    <Speak text={card.why} label="Read the explanation aloud" />
                     {graded && !right && <span class="returns">You’ll see this again before you finish.</span>}
                     {!graded && pick === 1 && extra && (
                         <div class="more-idea"><b>More on this topic{extra.page ? ` · p. ${extra.page}` : ""}</b><p>{extra.prompt}</p><p>{extra.why}</p></div>
@@ -638,17 +675,7 @@ function Check({ bank, round, subject, label, last, onRecord, onAnswer, onNext, 
             <div class="row" style={{ justifyContent: "flex-start" }}><IconButton name="close" label="Close" onClick={onHome} />
                 <div class="stack check-head" style={{ gap: "10px" }}><span class="mode">{label}</span><span class="topic-line">{round.topic.topic}</span></div></div>
             <section class="card question">
-                <h1>{q.text}</h1>
-                <div class="options">
-                    {q.options.map((text, i) => {
-                        const mark = after === null ? "" : i === q.answer ? "right" : i === chosen ? "wrong" : "";
-                        return (
-                            <button class={`option ${mark}`} key={i} aria-pressed={chosen === i} disabled={after !== null} onClick={() => setChosen(i)}>
-                                <span>{letter(i)}</span><span>{text}</span>
-                            </button>
-                        );
-                    })}
-                </div>
+                <QuestionBody q={q} chosen={chosen} marked={after !== null} onPick={setChosen} />
             </section>
             {after === null
                 ? <div class="foot">
@@ -657,12 +684,16 @@ function Check({ bank, round, subject, label, last, onRecord, onAnswer, onNext, 
                         <button class="plain sure" aria-pressed={sure === true} onClick={() => setSure(true)}>Sure</button>
                         <button class="plain unsure" aria-pressed={sure === false} onClick={() => setSure(false)}>Unsure</button>
                     </div>
-                    <button class="main" disabled={chosen === null || sure === null} onClick={() => sure !== null && setAfter(onAnswer(round, right, sure))}>Check</button>
+                    <button class="main" disabled={chosen === null || sure === null} onClick={() => {
+                        if (sure === null) return;
+                        chime(right ? "right" : "wrong");
+                        setAfter(onAnswer(round, right, sure));
+                    }}>Check</button>
                 </div>
                 : <>
                     <Verdict q={q} chosen={chosen!} right={right} text={right ? (sure ? "Right!" : "Right, and it’s fine to be unsure.") : "Not quite yet"}
                         after={right ? "" : "You’ll see this again before you finish."} />
-                    <section class="card"><p class="explain">{q.explanation}</p></section>
+                    <Explanation text={q.explanation} />
                     {progress && <section class="card check-evidence">
                         <span class="topic-line">Concept · {progress.mastery}</span>
                         <p>{progress.reason}</p>
@@ -685,6 +716,29 @@ function Check({ bank, round, subject, label, last, onRecord, onAnswer, onNext, 
     );
 }
 
+/** The question and its options. A tick or cross goes with each colour. */
+function QuestionBody({ q, chosen, marked, onPick }: { q: Question; chosen: number | null; marked: boolean; onPick: (i: number) => void }) {
+    return <>
+        <div class="row"><span class="topic-line">Question</span><Speak text={questionText(q)} label="Read the question aloud" /></div>
+        <h1>{q.text}</h1>
+        <div class="options">
+            {q.options.map((text, i) => {
+                const mark = !marked ? "" : i === q.answer ? "right" : i === chosen ? "wrong" : "";
+                return (
+                    <button class={`option ${mark}`} key={i} aria-pressed={chosen === i} disabled={marked} onClick={() => { stopSpeech(); onPick(i); }}>
+                        <span>{letter(i)}</span><span class="grow">{text}</span>{mark && <Glyph d={mark === "right" ? TICK : CROSS} />}
+                    </button>
+                );
+            })}
+        </div>
+    </>;
+}
+
+const Explanation = ({ text }: { text: string }) => (
+    <section class="card explanation"><div class="row"><span class="topic-line">Why</span><Speak text={text} label="Read the explanation aloud" /></div>
+        <p class="explain">{text}</p></section>
+);
+
 /** What happened, in kind words. After a miss, both answers side by side. */
 function Verdict({ q, chosen, right, text, after }: { q: Question; chosen: number; right: boolean; text: string; after: string }) {
     return <section class={`verdict-card ${right ? "good" : "try"}`} role="status">
@@ -706,6 +760,7 @@ function Again({ questions, onDone }: { questions: Question[]; onDone: () => voi
     const right = chosen === q.answer;
     useEffect(focusHeading, [index]);
     const pick = (i: number) => {
+        chime(i === q.answer ? "right" : "wrong");
         setChosen(i);
         if (i !== q.answer) setLine([...line, q]);
     };
@@ -722,15 +777,11 @@ function Again({ questions, onDone }: { questions: Question[]; onDone: () => voi
                 <span class="muted">Just practice. Your first answer is already saved.</span>
             </div>
             <section class="card question">
-                <h1>{q.text}</h1>
-                <div class="options">{q.options.map((text, i) => (
-                    <button class={`option ${chosen === null ? "" : i === q.answer ? "right" : i === chosen ? "wrong" : ""}`} key={i}
-                        aria-pressed={chosen === i} disabled={chosen !== null} onClick={() => pick(i)}><span>{letter(i)}</span><span>{text}</span></button>
-                ))}</div>
+                <QuestionBody q={q} chosen={chosen} marked={chosen !== null} onPick={pick} />
             </section>
             {chosen !== null && <>
                 <Verdict q={q} chosen={chosen} right={right} text={right ? "You’ve got it now" : "Not quite yet"} after={right ? "" : "It comes back once more."} />
-                <section class="card"><p class="explain">{q.explanation}</p></section>
+                <Explanation text={q.explanation} />
             </>}
             <div class="foot">
                 {chosen !== null && <button class="main" onClick={next}>{index + 1 === line.length ? "Continue" : "Next question"}</button>}
@@ -781,6 +832,7 @@ function Done({ study, onMore, onHome }: { study: Study; onMore: () => void; onH
     const right = today.filter((r) => r.right).length;
     return (
         <main class="page">
+            <Cheer />
             <section class="hero result done-hero">
                 <Bloom total={Math.max(today.length, DAILY_GOAL)} marks={today.map((r) => r.right)} />
                 <span class="muted">Today's goal</span>
@@ -822,25 +874,37 @@ function GoalRing({ done }: { done: number }) {
     );
 }
 
+const TEST_NAME = { skip: "Skip test", gold: "Gold test" };
+const examName = (node: MapNode) => { const test = unitTestKind(node.id); return test ? TEST_NAME[test] : EXAM_NAME[node.kind]; };
 const EXAM_NAME = { boss: "Boss", tower: "World tower", castle: "Final castle", stage: "Stage" };
 
-/** A boss, tower or castle: mixed exam questions one at a time, each marked straight away with its explanation. */
+/** A boss, tower or castle: mixed exam questions one at a time, each marked straight away with its explanation.
+ * The skip and gold tests mark nothing until the end. */
 function Exam({ node, questions, onClose, onFinish }: {
-    node: MapNode; questions: Question[]; onClose: () => void; onFinish: (r: ExamResult) => void;
+    node: MapNode; questions: Question[]; onClose: () => void; onFinish: (r: ExamResult, picks: number[]) => void;
 }) {
     const [index, setIndex] = useState(0);
     const [chosen, setChosen] = useState<number | null>(null);
     const [checked, setChecked] = useState(false);
     const [answers, setAnswers] = useState<ExamResult["answers"]>([]);
+    const [picks, setPicks] = useState<number[]>([]);
+    const test = unitTestKind(node.id);
     const q = questions[index];
     const right = chosen === q.answer;
     const last = index === questions.length - 1;
+    const answered = () => [...answers, { id: q.id, topic: q.topic, unit: q.unit, right }];
     const check = () => {
+        chime(right ? "right" : "wrong");
         setChecked(true);
-        setAnswers([...answers, { id: q.id, topic: q.topic, unit: q.unit, right }]);
+        setAnswers(answered());
+        setPicks([...picks, chosen!]);
     };
     const next = () => {
-        if (last) return onFinish({ id: node.id, at: Date.now(), answers, eventId: newEventId() });
+        const all = test ? answered() : answers;
+        const chose = test ? [...picks, chosen!] : picks;
+        if (last) return onFinish({ id: node.id, at: Date.now(), answers: all, eventId: newEventId() }, chose);
+        setAnswers(all);
+        setPicks(chose);
         setIndex(index + 1);
         setChosen(null);
         setChecked(false);
@@ -850,52 +914,59 @@ function Exam({ node, questions, onClose, onFinish }: {
         <main class="page">
             <header class="exam-top">
                 <IconButton name="close" label="Leave" onClick={onClose} />
-                <span class="mode">{EXAM_NAME[node.kind]} · {index + 1} of {questions.length}</span>
-                <span class="muted">{`${answers.filter((a) => a.right).length} right`}</span>
+                <span class="mode">{examName(node)} · {index + 1} of {questions.length}</span>
+                <span class="muted">{test ? "4 to pass" : `${answers.filter((a) => a.right).length} right`}</span>
             </header>
-            <div class="segments exam-bar">{questions.map((x, i) => <i key={x.id} class={i < answers.length ? (answers[i].right ? "done" : "miss") : i === index ? "here" : ""} />)}</div>
-            <div class="stack check-head" style={{ gap: "10px" }}><span class="topic-line">{q.topic}</span></div>
+            <div class="segments exam-bar">{questions.map((x, i) => <i key={x.id} class={i < answers.length ? (test || answers[i].right ? "done" : "miss") : i === index ? "here" : ""} />)}</div>
+            <div class="stack check-head" style={{ gap: "10px" }}><span class="topic-line">{test ? shortUnit(node.unit!) : q.topic}</span>
+                {test && <span class="muted">Answers and explanations come at the end.</span>}</div>
             <section class="card question">
-                <h1>{q.text}</h1>
-                <div class="options">
-                    {q.options.map((text, i) => {
-                        const mark = !checked ? "" : i === q.answer ? "right" : i === chosen ? "wrong" : "";
-                        return (
-                            <button class={`option ${mark}`} key={i} aria-pressed={chosen === i} disabled={checked} onClick={() => setChosen(i)}>
-                                <span>{letter(i)}</span><span>{text}</span>
-                            </button>
-                        );
-                    })}
-                </div>
+                <QuestionBody q={q} chosen={chosen} marked={checked} onPick={setChosen} />
             </section>
             {!checked
-                ? <div class="foot"><button class="main" disabled={chosen === null} onClick={check}>Check</button></div>
+                ? <div class="foot"><button class="main" disabled={chosen === null} onClick={test ? next : check}>{!test ? "Check" : last ? "See the result" : "Next question"}</button></div>
                 : <>
                     <Verdict q={q} chosen={chosen!} right={right} text={right ? "Right!" : "Not quite yet"}
                         after={!right && node.kind === "boss" ? "You’ll see this again before the result." : ""} />
-                    <section class="card"><p class="explain">{q.explanation}</p></section>
+                    <Explanation text={q.explanation} />
                     <div class="foot"><button class="main" onClick={next}>{last ? "See the result" : "Next question"}</button></div>
                 </>}
         </main>
     );
 }
 
+const TEST_TEXT = {
+    skip: { passed: "The next unit is open. You can still play these lessons any time.", failed: "Nothing has changed. Start with the first lesson, or try again tomorrow." },
+    gold: { passed: "You still knew it on a later day. This unit is gold now.", failed: "The unit stays passed, and each miss joins your fixes. Try again tomorrow." },
+};
+
 /** The result of a boss, tower or castle: passed or not, the score, and the topics to play again. */
-function ExamDone({ bank, node, result, onMap, onAgain }: { bank: Bank; node: MapNode; result: ExamResult; onMap: () => void; onAgain: () => void }) {
+function ExamDone({ bank, node, result, missed: misses, onMap, onAgain }: { bank: Bank; node: MapNode; result: ExamResult; missed: Miss[]; onMap: () => void; onAgain: () => void }) {
     const right = result.answers.filter((a) => a.right).length;
     const passed = examPasses(result);
     const need = Math.ceil(examRule(node, bank).pass * result.answers.length - 1e-9);
     const missed = missedTopics(result);
+    const test = unitTestKind(node.id);
     return (
         <main class="page">
+            {passed && <Cheer />}
             <section class="hero result done-hero">
                 <Bloom total={result.answers.length} marks={result.answers.map((a) => a.right)} />
-                <span class="muted">{EXAM_NAME[node.kind]}{node.unit !== null ? ` · ${shortUnit(node.unit)}` : ` · ${node.worldName}`}</span>
-                <span class="huge">{passed ? "Passed" : "Not yet"}</span>
+                <span class="muted">{examName(node)}{node.unit !== null ? ` · ${shortUnit(node.unit)}` : ` · ${node.worldName}`}</span>
+                <span class="huge">{!passed ? "Not yet" : test === "skip" ? "Skipped" : test === "gold" ? "Gold" : "Passed"}</span>
                 <span class="muted">{right} of {result.answers.length} right. {need} needed to pass.</span>
+                {test && <span class="muted">{TEST_TEXT[test][passed ? "passed" : "failed"]}</span>}
                 {node.kind === "castle" && <span class="muted">Practice goal only. This result does not predict an official exam score.</span>}
             </section>
-            {missed.length > 0 && (
+            {test ? misses.map(({ question: q, chosen }) => (
+                <section class="card test-miss" key={q.id}>
+                    <div class="row"><span class="topic-line">{q.topic}</span><Speak text={`${q.text} The best answer is: ${q.options[q.answer]}. ${q.explanation}`} label="Read this question and its answer aloud" /></div>
+                    <h2>{q.text}</h2>
+                    <p class="note try with-mark"><Glyph d={CROSS} /><span><small>Your answer</small>{letter(chosen)}. {q.options[chosen]}</span></p>
+                    <p class="note good with-mark"><Glyph d={TICK} /><span><small>Best answer</small>{letter(q.answer)}. {q.options[q.answer]}</span></p>
+                    <p class="explain">{q.explanation}</p>
+                </section>
+            )) : missed.length > 0 && (
                 <section class="card list">
                     <b>{passed ? "Worth another look" : "Play these stages again"}</b>
                     {missed.map((t) => <div class="topic-row" key={t}><span class="dot low" /><span>{t}</span></div>)}
@@ -903,7 +974,7 @@ function ExamDone({ bank, node, result, onMap, onAgain }: { bank: Bank; node: Ma
             )}
             <div class="grow" />
             <button class="main" onClick={onMap}>{passed ? "Continue on the map" : "Back to the map"}</button>
-            {!passed && <button class="plain" onClick={onAgain}>Try again</button>}
+            {!passed && !test && <button class="plain" onClick={onAgain}>Try again</button>}
         </main>
     );
 }

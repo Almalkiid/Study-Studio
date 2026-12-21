@@ -1,12 +1,12 @@
 .lab { font-variant-numeric: tabular-nums; }
 .lab-plot { --gold: #ffd890; gap: 8px; text-align: center; }
-.lab-plot .stack { text-align: left; color: var(--one); font-weight: 600; font-size: 15px; }
+.lab-plot .stack { text-align: left; color: var(--one); font-weight: 600; font-size: 0.9375rem; }
 .lab-plot .stack + .stack { text-align: right; color: var(--gold); }
 .lab-plot b { font-size: clamp(18px, 5.5vw, 26px); }
 .lab-plot svg { display: block; width: 100%; max-width: 390px; align-self: center; }
-.lab-plot text { fill: white; text-anchor: middle; font-size: 15px; }
-.lab-plot .lab-mass { fill: #10182d; font-size: 19px; font-weight: 700; }
-.lab-plot > span { font-size: 15px; }
+.lab-plot text { fill: white; text-anchor: middle; font-size: 0.9375rem; }
+.lab-plot .lab-mass { fill: #10182d; font-size: 1.1875rem; font-weight: 700; }
+.lab-plot > span { font-size: 0.9375rem; }
 .lab-slider { display: block; font-weight: 600; }
 .lab-slider b { color: var(--accent-ink); }
 .lab-slider input { display: block; width: 100%; margin: 0; height: 44px; cursor: pointer; accent-color: var(--accent); }

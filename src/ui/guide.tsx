@@ -1,3 +1,7 @@
+import { useEffect } from "preact/hooks";
+
+import { chime } from "./sounds";
+
 export type Mood = "smile" | "think" | "happy";
 
 /** The mountain goat who climbs along: an original drawing. */
@@ -19,3 +23,11 @@ export const Guide = ({ mood = "smile", size = 72 }: { mood?: Mood; size?: numbe
         <path d="M34 98q26 14 52 0l3 11q-29 13-58 0z" fill="#ff7a45" /><path d="M76 106l10 12H72z" fill="#e85f2a" />
     </svg>
 );
+
+/** The goat jumps under falling confetti. Still for anyone who prefers less motion. */
+export function Cheer() {
+    useEffect(() => chime("cheer"), []);
+    return <div class="cheer" aria-hidden="true"><span class="jump"><Guide mood="happy" size={150} /></span>
+        {Array.from({ length: 22 }, (_, i) => <i key={i} style={{ left: `${(i * 41 + 7) % 100}%`, "--d": `${(i * 7) % 10 / 10}s`, "--r": `${i * 67}deg`, "--y": `${(i * 29) % 120}px` }} />)}
+    </div>;
+}

@@ -1,4 +1,5 @@
 // Run after npm run build. Tests the bundled app without opening any personal files.
+import { additionsBrowser } from "./additions-browser.mjs";
 import { bookPracticeBrowser } from "./book-practice-browser.mjs";
 import { coachingBrowser } from "./coaching-browser.mjs";
 import { friendlyBrowser, toQuestion } from "./friendly-browser.mjs";
@@ -157,6 +158,9 @@ async function exercise(width, colorScheme) {
 }
 
 try {
+    await additionsBrowser(browser, url, errors, 390, "light", 100);
+    await additionsBrowser(browser, url, errors, 320, "dark", 130);
+    await additionsBrowser(browser, url, errors, 1280, "light", 115);
     await friendlyBrowser(browser, url, errors, 390, "light");
     await friendlyBrowser(browser, url, errors, 320, "dark");
     await friendlyBrowser(browser, url, errors, 1280, "light");

@@ -6,7 +6,7 @@
 .knowledge-graph .graph-view {
     gap: 0; background: radial-gradient(var(--edge) 0.9px, transparent 1px) 50% 50% / 14px 14px, var(--card);
 }
-.graph-state { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; font-weight: 600; }
+.graph-state { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 0.75rem; font-weight: 600; }
 .graph-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 .graph-state[data-state="Needs review"] { color: var(--orange-ink); }
 .graph-state[data-state="Learning"] { color: var(--accent-ink); }
@@ -17,7 +17,7 @@
 .graph-neighbors button, .graph-focus {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 6px; padding: 12px 6px; min-width: 0; background: var(--card); box-shadow: var(--shadow);
-    font-size: 14px; text-align: center; border: 1px solid var(--edge); border-radius: 16px;
+    font-size: 0.875rem; text-align: center; border: 1px solid var(--edge); border-radius: 16px;
 }
 .graph-neighbors button:hover { border-color: var(--accent); }
 .graph-neighbors b { max-width: 100%; }
@@ -27,7 +27,7 @@
 .graph-focus h2 { scroll-margin: 20vh; }
 .graph-focus .main { max-width: 270px; min-height: 44px; }
 .graph-empty { padding-top: 12px; text-align: center; }
-.graph-evidence .base-link span { display: block; font-size: 13px; font-weight: 400; margin-top: 4px; }
+.graph-evidence .base-link span { display: block; font-size: 0.8125rem; font-weight: 400; margin-top: 4px; }
 .knowledge-graph .graph-edit { display: block; }
 .graph-edit summary { font-weight: 650; cursor: pointer; }
 .graph-edit > :not(summary) { margin-top: 12px; }
