@@ -1,5 +1,6 @@
 import { scenarioFor } from "./cases";
 import type { Scenario } from "./case-library";
+import { isSkipTest } from "./learning";
 import type { MapNode, NodeStatus } from "./map";
 import type { Pack, TopicPack } from "./pack";
 import { type Round, stageRound, type Study } from "./rounds";
@@ -72,6 +73,7 @@ export function studyDays(study: Study, now: number): StudyDays {
 function attempts(study: Study): Attempt[] {
     const out = study.results.map((r) => ({ id: r.questionId, at: r.at, chosen: 0, right: r.right, sure: r.sure }));
     for (const e of study.exams ?? []) {
+        if (isSkipTest(e.id)) continue;
         for (const a of e.answers) if (!a.right) out.push({ id: a.id, at: e.at, chosen: 0, right: false, sure: false });
     }
     return out.sort((a, b) => a.at - b.at);
@@ -121,11 +123,11 @@ export function caseStop(subject: Subject, nodes: MapNode[], status: Map<string,
 export function quickRound(nodes: MapNode[], status: Map<string, NodeStatus>, bank: Bank, study: Study, now: number,
     random: () => number = Math.random): Round | null {
     const stages = nodes.filter((n) => n.kind === "stage" && n.topic && status.get(n.id)?.unlocked);
-    const passed = stages.filter((n) => status.get(n.id)!.passed);
+    const passed = stages.filter((n) => status.get(n.id)!.passed && !status.get(n.id)!.skipped);
     const lastAt = (n: MapNode) => study.results.reduce((at, r) =>
         r.topic === n.topicName && r.unit === n.unit ? Math.max(at, r.at) : at, -Infinity);
     const oldest = passed.reduce<MapNode | undefined>((a, b) => a && lastAt(a) <= lastAt(b) ? a : b, undefined);
-    const node = passed.find((n) => status.get(n.id)!.due) ?? oldest ?? stages[0];
+    const node = passed.find((n) => status.get(n.id)!.due) ?? oldest ?? stages.find((n) => !status.get(n.id)!.skipped);
     if (!node) return null;
     const round = stageRound(node.topic!, bank, study, now, random);
     return round.question ? { ...round, cards: round.mode === "new" ? round.cards.slice(0, 2) : [] } : null;

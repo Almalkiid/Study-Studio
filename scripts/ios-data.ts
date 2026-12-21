@@ -8,7 +8,7 @@ import { reasons, scenarioFor } from "../src/core/cases";
 import { buildGraph } from "../src/core/graph";
 import { answeredToday, caseStop, fixRounds, quickRound, stillOpen, studyDays } from "../src/core/habits";
 import { conceptProgress } from "../src/core/learning";
-import { buildMap, pickExam, statusOf, examAvailability } from "../src/core/map";
+import { buildMap, pickExam, skipTest, statusOf, examAvailability } from "../src/core/map";
 import type { Pack } from "../src/core/pack";
 import { planFor, learningProfile, type Focus } from "../src/core/planner";
 import { mergeStudy, validateStudy } from "../src/core/progress-file";
@@ -178,6 +178,35 @@ for (let n = 0; n < 40; n++) {
         mergedBack: mergeStudy(otherValid, valid!),
     });
 }
+// The same histories with skip and gold tests added at the end, so the draws above stay as they were.
+const unitTests = Array.from({ length: 60 }, (_, n) => {
+    const { subject, course, now, resolved } = cases[n % cases.length] as { subject: Subject; course: "statistics" | "physics"; now: number; resolved: Study };
+    const { bank, pack } = courses[course];
+    const units = [...new Set(pack.topics.map((t) => t.unit))];
+    const exams = units.flatMap((unit) => (["skip", "boss", "gold", "gold"] as const).flatMap((kind) => int(2) ? [] : [{
+        id: `${kind}:${unit}`, at: now - int(4) * DAY,
+        answers: bank.questions.filter((q) => q.unit === unit).slice(0, 5).map((q) => ({ id: q.id, topic: q.topic, unit, right: int(8) > 0 })),
+    }]));
+    // Every third one starts from nothing, so whole units can be skipped
+    const base: Study = n % 3 === 0 ? { results: [], shown: [], exams: [] } : resolved;
+    const study: Study = { ...base, exams: [...(base.exams ?? []), ...exams] };
+    const nodes = buildMap(bank, pack, subject !== "personal");
+    const status = statusOf(nodes, study, now);
+    const graph = buildGraph(subject, pack, bank, study, now);
+    const quick = quickRound(nodes, status, bank, study, now, () => 0);
+    const fixes = fixRounds(pack, bank, study, now);
+    return {
+        subject, course, now, study,
+        status: nodes.map((x) => { const s = status.get(x.id)!;
+            return { id: x.id, passed: s.passed, stars: s.stars, unlocked: s.unlocked, current: s.current, skipped: s.skipped, gold: s.gold, state: s.progress?.state ?? null }; }),
+        skips: units.map((u) => skipTest(nodes, status, study, u, now)?.id ?? null),
+        foundations: graph.nodes.map((g) => graph.foundation(g.lesson)?.lesson.topic ?? null),
+        plans: Object.fromEntries((["Balanced", "Catch up", "New topics"] as Focus[]).map((focus) =>
+            [focus, planFor(subject, pack, bank, study, now, focus).map((s) => s.topic.topic)])),
+        quick: quick && { topic: quick.topic.topic, cards: quick.cards.map((c) => c.id) },
+        fixes: units.map((u) => (fixes.get(u) ?? []).map((r) => r.question!.id)),
+    };
+});
 // Dense runs of study days with gaps, for the rest day and earn-back rules. Days are counted back from now.
 const runs = Array.from({ length: 200 }, () => {
     const busy = 4 + int(6);
@@ -193,5 +222,5 @@ const bad = [
     { results: [{ topic: "t", questionId: "q", at: 1, right: true, sure: true, shown: ["a"] }], shown: ["b"] },
     { results: [{ topic: "t", questionId: "q", at: 1, right: true, sure: true, eventId: "ABC" }], shown: [] },
 ];
-writeFileSync(new URL("Fixtures/parity.json", tests), JSON.stringify({ cases, invalid: bad, now: NOW, runs }));
+writeFileSync(new URL("Fixtures/parity.json", tests), JSON.stringify({ cases, unitTests, invalid: bad, now: NOW, runs }));
 console.log("cases", cases.length);

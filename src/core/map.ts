@@ -1,7 +1,8 @@
 import type { Pack, TopicPack } from "./pack";
 import { quotas } from "./pick";
-import { conceptProgress, matches, type ConceptProgress } from "./learning";
+import { conceptProgress, isSkipTest, matches, type ConceptProgress } from "./learning";
 import type { ExamResult, Study } from "./rounds";
+import { dayOf } from "./score";
 import type { Bank, Question } from "./types";
 
 export type NodeKind = "stage" | "boss" | "tower" | "castle";
@@ -39,6 +40,10 @@ export interface NodeStatus {
     unlocked: boolean;
     /** The next stop to play */
     current: boolean;
+    /** A stage passed only by its unit's skip test, so its lesson was never taken */
+    skipped: boolean;
+    /** For a passed boss: its gold test is won, ready to take, or opens on a later day */
+    gold: "won" | "ready" | "later" | null;
 }
 
 /** A stable game reward, independent of the new memory schedule. */
@@ -88,7 +93,7 @@ const exams = (study: Study) => study.exams ?? [];
 
 /** The size and pass mark of a boss, tower or castle. Without the bank a tower counts as full size: both pass at 80%. */
 const rule = (id: string, bank: Bank | null) => {
-    if (id.startsWith("boss:")) return EXAMS.boss;
+    if (id.startsWith("boss:") || unitTestKind(id)) return EXAMS.boss;
     if (id === "castle") return EXAMS.castle;
     const section = id.slice("tower:".length);
     const units = bank === null ? 3 : new Set(bank.questions.filter((q) => q.section === section).map((q) => q.unit)).size;
@@ -99,6 +104,35 @@ const rule = (id: string, bank: Bank | null) => {
 export const examPasses = (result: ExamResult) =>
     result.answers.length > 0 && result.answers.filter((a) => a.right).length / result.answers.length >= rule(result.id, null).pass - 1e-9;
 
+/** Two more sittings of a unit's questions, marked only at the end: one skips its lessons, one turns a passed boss gold. */
+export type UnitTest = "skip" | "gold";
+export const unitTestKind = (id: string): UnitTest | null => isSkipTest(id) ? "skip" : id.startsWith("gold:") ? "gold" : null;
+export const unitTest = (kind: UnitTest, boss: MapNode): MapNode => ({ ...boss, id: `${kind}:${boss.unit}` });
+
+/** Units passed with a skip test */
+export const skippedUnits = (study: Study) =>
+    new Set(exams(study).filter((e) => isSkipTest(e.id) && examPasses(e)).map((e) => e.id.slice("skip:".length)));
+
+const satToday = (study: Study, id: string, now: number) => exams(study).some((e) => e.id === id && dayOf(e.at) === dayOf(now));
+
+/** The skip test for a unit with no work in it yet, once a day. */
+export function skipTest(nodes: MapNode[], status: Map<string, NodeStatus>, study: Study, unit: string, now: number): MapNode | null {
+    const boss = nodes.find((n) => n.kind === "boss" && n.unit === unit);
+    if (!boss?.playable || status.get(boss.id)!.passed) return null;
+    const fresh = nodes.every((n) => n.kind !== "stage" || n.unit !== unit || (status.get(n.id)!.progress?.state ?? "new") === "new");
+    const test = unitTest("skip", boss);
+    return fresh && !satToday(study, test.id, now) ? test : null;
+}
+
+/** The gold test opens the day after the unit is passed, because remembering later is the point. Once a day. */
+function goldState(boss: MapNode, sittings: ExamResult[], study: Study, now: number): NodeStatus["gold"] {
+    if (!boss.playable || sittings.length === 0) return null;
+    const { id } = unitTest("gold", boss);
+    if (exams(study).some((e) => e.id === id && examPasses(e))) return "won";
+    const passedOn = Math.min(...sittings.map((e) => dayOf(e.at)));
+    return dayOf(now) > passedOn && !satToday(study, id, now) ? "ready" : "later";
+}
+
 /** Where every stop stands: passed, stars, due, and whether it is open. */
 export function statusOf(nodes: MapNode[], study: Study, now: number): Map<string, NodeStatus> {
     const out = new Map<string, NodeStatus>();
@@ -106,7 +140,10 @@ export function statusOf(nodes: MapNode[], study: Study, now: number): Map<strin
     let best: NodeStatus | undefined;
     let rank = Infinity;
     let deferred = false;
+    const skips = skippedUnits(study);
     for (const n of nodes) {
+        let gold: NodeStatus["gold"] = null;
+        let skipped = false;
         let passed = false;
         let stars = 0;
         const topic = n.topic;
@@ -119,18 +156,20 @@ export function statusOf(nodes: MapNode[], study: Study, now: number): Map<strin
                 passed = true;
                 const later = own.some((r) => r.right && r.sure && r.at - first.at >= THIRD_STAR_AFTER);
                 stars = 1 + Number(own[0] === first) + Number(later);
-            }
+            } else if (skips.has(n.unit!)) passed = skipped = true;
         } else if (n.kind !== "stage") {
-            passed = exams(study).some((e) => e.id === n.id && examPasses(e));
+            const sittings = exams(study).filter((e) => (e.id === n.id || (n.kind === "boss" && e.id === `skip:${n.unit}`)) && examPasses(e));
+            passed = sittings.length > 0;
+            if (n.kind === "boss") gold = goldState(n, sittings, study, now);
             if (deferred) open = false;
         }
         // Direct practice via Concepts or Test Prep must leave an accessible review,
         // even when the original path has not yet reached this stage.
         const unlocked = n.playable && (open || passed || (progress !== undefined && state !== "new"));
         const needsReview = state === "learning" || state === "weak";
-        const status = { progress, passed, stars, due: state === "due", needsReview, weak: state === "weak", unlocked, current: false };
+        const status = { progress, passed, stars, due: state === "due", needsReview, weak: state === "weak", unlocked, current: false, skipped, gold };
         out.set(n.id, status);
-        if (unlocked && (n.kind === "stage" || !passed)) {
+        if (unlocked && (n.kind === "stage" ? !skipped || state !== "new" : !passed)) {
             const next = progress?.priority ?? 4;
             if (next < rank) {
                 best = status;

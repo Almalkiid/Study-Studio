@@ -1,5 +1,6 @@
 import { foundationIds, lessonId } from "./foundations";
 import { conceptProgress, type ConceptProgress } from "./learning";
+import { skippedUnits } from "./map";
 import type { Pack, TopicPack } from "./pack";
 import type { Study } from "./rounds";
 import type { Bank } from "./types";
@@ -11,6 +12,8 @@ const key = (t: Topic) => JSON.stringify([t.unit, t.topic]);
 export interface GraphNode {
     lesson: TopicPack;
     progress: ConceptProgress;
+    /** Its unit was passed with a skip test and the lesson was never taken, so nothing suggests it. */
+    skipped: boolean;
     parents: GraphNode[];
     children: GraphNode[];
     custom: Set<GraphNode>;
@@ -42,7 +45,7 @@ function weakest(node: GraphNode) {
     let rank = Infinity;
     for (const n of ancestors(node)) {
         const p = n.progress;
-        if (p.state === "known") continue;
+        if (p.state === "known" || n.skipped) continue;
         const next = p.misses ? -p.misses : p.priority;
         if (next < rank) {
             best = n;
@@ -66,11 +69,12 @@ export function buildGraph(subject: Subject, pack: Pack, bank: Bank, study: Stud
     }
     const byTopic = new Map<string, GraphNode>();
     const byId = new Map<string, GraphNode>();
+    const skips = skippedUnits(study);
     for (const lesson of pack.topics) {
         const ids = checks.get(key(lesson));
         if (!ids) continue;
         const progress = progressByLesson?.get(lesson) ?? conceptProgress(study, lesson, now, ids);
-        const node: GraphNode = { lesson, progress, parents: [], children: [], custom: new Set(), conflicts: [] };
+        const node: GraphNode = { lesson, progress, skipped: progress.state === "new" && skips.has(lesson.unit), parents: [], children: [], custom: new Set(), conflicts: [] };
         byTopic.set(key(lesson), node);
         byId.set(lessonId(lesson), node);
     }

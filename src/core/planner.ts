@@ -58,7 +58,7 @@ export function planFor(subject: Subject, pack: Pack, bank: Bank, study: Study, 
         const hint = hints.get(key(node.lesson));
         if (focus === "New topics" && p.state !== "new") return [];
         if (focus === "Catch up" && p.state === "new" && !hint) return [];
-        if (p.state === "known" && !hint) return [];
+        if ((p.state === "known" || node.skipped) && !hint) return [];
         // Keep urgent feedback, then scheduled reviews, then weak concepts and
         // ungraded prompts. Equal priorities retain the order of the course.
         const rank = Math.min(p.priority, p.reviewId ? 2 + (p.recall ?? 1) : Infinity,
@@ -94,7 +94,7 @@ export function planFor(subject: Subject, pack: Pack, bank: Bank, study: Study, 
                 pending.push(item);
                 for (const parent of [...item.parents].reverse()) {
                     const state = parent.progress.state;
-                    if (state !== "known" && (focus !== "New topics" || state === "new")) pending.push(parent);
+                    if (state !== "known" && !parent.skipped && (focus !== "New topics" || state === "new")) pending.push(parent);
                 }
                 continue;
             }

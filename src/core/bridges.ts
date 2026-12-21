@@ -1,3 +1,4 @@
+import { isSkipTest } from "./learning";
 import { withFullNames } from "./hock";
 import type { Pack, TopicPack } from "./pack";
 import type { Study } from "./rounds";
@@ -32,6 +33,7 @@ export function bridgeTopics(pack: Pack, bank: Bank, study: Study) {
         if (!previous || r.at > previous.at || (r.at === previous.at && needsWork)) latest.set(id, { at: r.at, needsWork });
     }
     for (const exam of study.exams ?? []) {
+        if (isSkipTest(exam.id)) continue;
         for (const a of exam.answers) {
             if (a.right || a.unit === undefined) continue;
             const id = key({ unit: a.unit, topic: a.topic });

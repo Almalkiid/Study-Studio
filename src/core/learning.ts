@@ -42,11 +42,15 @@ export const matches = (target: Target, event: { topic: string; unit?: string })
     typeof target === "string" ? target === event.topic :
         target.topic === event.topic && event.unit === target.unit;
 
+/** A skip test asks about lessons not taught yet, so a miss there is not a mistake to recheck. */
+export const isSkipTest = (examId: string) => examId.startsWith("skip:");
+
 type Evidence = Pick<CheckResult, "questionId" | "at" | "right" | "sure"> & { challenge?: boolean };
 
 function history(study: Study, topic: Target): Evidence[] {
     const events: Evidence[] = study.results.filter((r) => matches(topic, r));
     for (const e of study.exams ?? []) {
+        if (isSkipTest(e.id)) continue;
         for (const a of e.answers) {
             // Challenges have no confidence choice. A miss is evidence against
             // recall, while a correct answer cannot upgrade a check or resolve a miss.
