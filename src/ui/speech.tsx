@@ -12,11 +12,13 @@ const localVoice = () => {
 };
 
 let speaking: string | null = null;
+let utterance: SpeechSynthesisUtterance | undefined;
 const listeners = new Set<() => void>();
 const tell = (text: string | null) => { speaking = text; for (const f of listeners) f(); };
 
 export function stopSpeech() {
     if (speaking === null) return;
+    utterance = undefined;
     tell(null);
     synth?.cancel();
 }
@@ -28,7 +30,9 @@ export function speak(text: string) {
     const words = new SpeechSynthesisUtterance(text);
     words.voice = voice;
     words.lang = voice.lang;
-    words.onend = words.onerror = () => { if (speaking === text) tell(null); };
+    // A late end from an earlier reading must not close this one
+    utterance = words;
+    words.onend = words.onerror = () => { if (utterance === words) tell(null); };
     tell(text);
     synth.speak(words);
 }

@@ -177,18 +177,18 @@
 
 /* The card that opens under a tapped stop */
 .pop { position: absolute; top: calc(100% + 10px); left: 50%; translate: -50% 0; width: 260px; z-index: 5; padding: 16px; border-radius: 20px;
-    display: flex; flex-direction: column; gap: 8px; text-align: center; background: var(--w); color: #fff; box-shadow: 0 6px 0 var(--w-edge);
+    display: flex; flex-direction: column; gap: 8px; text-align: center; background: var(--w-edge); color: #fff; box-shadow: 0 6px 0 color-mix(in srgb, var(--w-edge) 75%, #000);
     animation: rise 0.25s var(--ease) both; }
-.pop::before { content: ""; position: absolute; top: -9px; left: 50%; translate: -50% 0; border: 9px solid transparent; border-top: 0; border-bottom-color: var(--w); }
-.pop .muted { color: rgb(255 255 255 / 85%); }
+.pop::before { content: ""; position: absolute; top: -9px; left: 50%; translate: -50% 0; border: 9px solid transparent; border-top: 0; border-bottom-color: var(--w-edge); }
+.pop .muted { color: #fff; }
 .pop.locked, .pop.soon { background: var(--card); color: inherit; box-shadow: 0 6px 0 var(--edge); border: 2px solid var(--edge); }
 .pop.locked::before, .pop.soon::before { border-bottom-color: var(--edge); }
-/* The map climbs, so a stop's card opens above it, toward the next stops; the top stop of each world has no room above and opens below.
+/* The map climbs, so a stop's card opens above it, toward the next stops; the top two stops of each world have little room above and open below.
    The card is centred on the path, not on the stop, so it never sticks out past the world's edge; its arrow still points at the stop. */
 .pop { translate: calc(-50% - var(--shift, 0px)) 0; }
 .pop::before { left: calc(50% + var(--shift, 0px)); }
 .stop:not(.top) .pop { top: auto; bottom: calc(100% - 8px); }
-.stop:not(.top) .pop::before { top: auto; bottom: -9px; border-bottom: 0; border-top: 9px solid var(--w); }
+.stop:not(.top) .pop::before { top: auto; bottom: -9px; border-bottom: 0; border-top: 9px solid var(--w-edge); }
 .stop:not(.top) .pop.locked::before, .stop:not(.top) .pop.soon::before { border-top-color: var(--edge); }
 .pop.locked .muted, .pop.soon .muted { color: var(--muted); }
 .pop .main { --main-edge: rgb(0 0 0 / 15%); background: #fff; color: var(--w-edge); font-weight: 800; }

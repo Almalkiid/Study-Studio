@@ -469,7 +469,7 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                                             stop={caseStop(subject, nodes, status, study, n.unit!)} />}
                                         <div class={`scenery ${side}`} aria-hidden="true"><Scenery world={w} index={i} /></div>
                                         {i % 3 === 0 && <div class={`scenery small ${side}`} aria-hidden="true"><Scenery world={w} index={i + 3} /></div>}
-                                        <div class={`stop${open === n.id ? " opened" : ""}${i === own.length - 1 ? " top" : ""}`} style={{ transform: `translateX(${shift * 48}px)`, "--shift": `${shift * 48}px` }}>
+                                        <div class={`stop${open === n.id ? " opened" : ""}${i >= own.length - 2 ? " top" : ""}`} style={{ transform: `translateX(${shift * 48}px)`, "--shift": `${shift * 48}px` }}>
                                             {st.current && open !== n.id && <span class="start-bubble">{review ? "Review" : n.kind === "stage" ? "Start" : "Take it"}</span>}
                                             {st.gold === "ready" && open !== n.id && <span class="start-bubble">Gold test</span>}
                                             <button class={`node ${n.kind} ${state}${review ? " due" : ""}`} aria-label={review ? `${title} · ${reason(n)}` : st.gold ? `${title} · ${GOLD_NAME[st.gold]}` : title} aria-expanded={open === n.id}
@@ -585,7 +585,7 @@ function Feed({ round, book, onDone, onClose }: { round: Round; book: string; on
                         if (card.kind !== "explain" && p !== card.answer) setCards([...cards, card]);
                     }} />
                     {picks[i] !== undefined && (i + 1 < cards.length
-                        ? <button class="next-card" onClick={() => goTo(i + 1)}>Next card<span class="up"><Icon name="next" /></span></button>
+                        ? <button class="next-card" onClick={() => { stopSpeech(); goTo(i + 1); }}>Next card<span class="up"><Icon name="next" /></span></button>
                         : <button class="main go" onClick={onDone}>Question time<Icon name="next" /></button>)}
                 </section>
             ))}
@@ -686,6 +686,7 @@ function Check({ bank, round, subject, label, last, onRecord, onAnswer, onNext, 
                     </div>
                     <button class="main" disabled={chosen === null || sure === null} onClick={() => {
                         if (sure === null) return;
+                        stopSpeech();
                         chime(right ? "right" : "wrong");
                         setAfter(onAnswer(round, right, sure));
                     }}>Check</button>
@@ -891,9 +892,11 @@ function Exam({ node, questions, onClose, onFinish }: {
     const test = unitTestKind(node.id);
     const q = questions[index];
     const right = chosen === q.answer;
+    useEffect(focusHeading, [index]);
     const last = index === questions.length - 1;
     const answered = () => [...answers, { id: q.id, topic: q.topic, unit: q.unit, right }];
     const check = () => {
+        stopSpeech();
         chime(right ? "right" : "wrong");
         setChecked(true);
         setAnswers(answered());
@@ -936,7 +939,7 @@ function Exam({ node, questions, onClose, onFinish }: {
 }
 
 const TEST_TEXT = {
-    skip: { passed: "The next unit is open. You can still play these lessons any time.", failed: "Nothing has changed. Start with the first lesson, or try again tomorrow." },
+    skip: { passed: "This unit is passed. You can still play its lessons any time.", failed: "Nothing has changed. Start with the first lesson, or try again tomorrow." },
     gold: { passed: "You still knew it on a later day. This unit is gold now.", failed: "The unit stays passed, and each miss joins your fixes. Try again tomorrow." },
 };
 

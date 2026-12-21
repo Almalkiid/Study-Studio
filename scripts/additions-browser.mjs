@@ -42,8 +42,25 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         return { name: file.suggestedFilename(), text: await readFile(await file.path(), "utf8") };
     };
     const backup = async () => JSON.parse((await save(() => page.locator(".tile-blue").click())).text);
+    const headingFocus = () => page.waitForFunction(() => document.activeElement?.tagName === "H1", null, { timeout: 2000 });
+    /** An open card on the map is whole inside its world, and its words are easy to read. */
+    const wholeCard = async (name) => {
+        await page.waitForTimeout(400);
+        const { cut, faint } = await page.locator(".pop").evaluate((pop) => {
+            const a = pop.getBoundingClientRect(), b = pop.closest(".world").getBoundingClientRect();
+            const light = (c) => { const [r, g, l] = c.match(/[\d.]+/g).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * l; };
+            const back = light(getComputedStyle(pop).backgroundColor);
+            const faint = [...pop.querySelectorAll("b, .muted, .again-link")].filter((e) => {
+                const front = light(getComputedStyle(e).color);
+                return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) < 4.5;
+            }).map((e) => e.textContent);
+            return { cut: a.top < b.top || a.bottom > b.bottom || a.left < b.left || a.right > b.right, faint };
+        });
+        assert.deepEqual([cut, faint], [false, []], name);
+    };
     const sit = async (rights) => {
         for (const [i, right] of rights.entries()) {
+            await headingFocus();
             await pick(right);
             assert.equal(await page.locator(".option.right, .option.wrong, .verdict-card, .segments .miss").count(), 0, "nothing is marked during a test");
             await click(i + 1 === rights.length ? "See the result" : "Next question");
@@ -119,6 +136,7 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         assert.equal(await page.locator(".node.cleared").count(), 1);
         await page.locator(".node.cleared").click();
         await page.getByText(/The gold test opens tomorrow/).waitFor();
+        await wholeCard("passed boss");
         await page.locator(".node.cleared").click();
 
         // A failed skip test changes nothing and is not offered again today
@@ -141,8 +159,17 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         await page.getByText("Gold test", { exact: true }).waitFor();
         await capture("gold-bubble");
         await boss.click();
-        await page.waitForTimeout(400);
+        await wholeCard("gold test ready");
         await capture("gold-ready");
+        // The last boss of a world has the least room for its card
+        const all = await backup();
+        all.study.exams.push({ ...all.study.exams[0], id: "boss:" + units.at(-1), eventId: "c".repeat(32) });
+        await page.locator("#restore").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(all)) });
+        await page.getByText(/1 assessment /).waitFor();
+        await page.locator(".node.cleared").last().click();
+        await wholeCard("last boss");
+        await capture("gold-last");
+        await page.locator(".node.cleared").first().click();
         await click("Take the gold test");
         await sit([true, true, true, true, true]);
         await page.getByText("Gold", { exact: true }).waitFor();
@@ -157,14 +184,16 @@ export async function additionsBrowser(browser, url, errors, width, colorScheme,
         await click("Start review").catch(() => click("Start round"));
         await toQuestion(page);
         await pick(true);
+        await click("Read the question aloud");
         await click("Sure");
         await click("Check");
+        assert.equal((await said()).at(-1), "(stop)", "checking stops the voice");
         await click("Continue");
         await page.getByText("Done", { exact: true }).waitFor();
         await page.locator(".cheer").waitFor();
         await capture("goal");
         await click("Home");
-        const won = page.locator(".node.boss.passed");
+        const won = page.locator(".node.boss.passed").first();
         await won.scrollIntoViewIfNeeded();
         assert.match(await won.getAttribute("aria-label"), /Gold$/);
         await capture("gold-map");
