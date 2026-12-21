@@ -1,0 +1,275 @@
+import SwiftUI
+import WebKit
+
+/// Today's rounds as five arcs around the count.
+struct GoalRing: View {
+    let done: Int
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<dailyGoal, id: \.self) { i in
+                let slice = 1.0 / Double(dailyGoal)
+                Circle()
+                    .trim(from: Double(i) * slice + 0.025, to: Double(i + 1) * slice - 0.025)
+                    .stroke(i < done ? Palette.glowOne : Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: i < done ? Palette.glowOne.opacity(0.6) : .clear, radius: 5)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text("\(done)").font(.system(size: 26, weight: .bold, design: .rounded))
+                Text("/\(dailyGoal)").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+            }
+            .foregroundStyle(.white)
+        }
+        .frame(width: 80, height: 80)
+        .animation(.spring(duration: 0.6), value: done)
+    }
+}
+
+/// Every dot is a question. Answered ones light up from the centre, in the order they were answered.
+struct Bloom: View {
+    let total: Int
+    let marks: [Bool]
+    @State private var shown = false
+
+    var body: some View {
+        Canvas { ctx, size in
+            let scale = min(size.width, size.height) / 200
+            let gap = 94 / sqrt(Double(max(total, 1)))
+            let dot = min(gap, gap * 0.6 + 2) * 1.2 * scale
+            let gradient = Gradient(colors: [Palette.glowOne, Palette.glowTwo])
+            for i in 0..<total {
+                let far = gap * sqrt(Double(i) + 0.5) * scale
+                let turn = Double(i) * 2.399963 // The golden angle, which spaces the dots evenly
+                let c = CGPoint(x: size.width / 2 + far * cos(turn), y: size.height / 2 + far * sin(turn))
+                let rect = CGRect(x: c.x - dot / 2, y: c.y - dot / 2, width: dot, height: dot)
+                let mark: Bool? = i < marks.count ? marks[i] : nil
+                switch mark {
+                case .some(true):
+                    ctx.fill(Path(ellipseIn: rect.insetBy(dx: -dot * 0.5, dy: -dot * 0.5)), with: .color(Palette.lit.opacity(0.16)))
+                    ctx.fill(Path(ellipseIn: rect), with: .color(Palette.lit))
+                case .some(false):
+                    ctx.fill(Path(ellipseIn: rect), with: .color(Palette.miss))
+                case .none:
+                    ctx.fill(Path(ellipseIn: rect.insetBy(dx: dot * 0.08, dy: dot * 0.08)),
+                             with: .radialGradient(gradient, center: CGPoint(x: size.width / 2, y: size.height / 2), startRadius: 0, endRadius: 100 * scale))
+                }
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .rotationEffect(.degrees(shown ? 0 : -40))
+        .scaleEffect(shown ? 1 : 0.8)
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(.spring(duration: 1)) { shown = true } }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The dark panel with a soft blue glow.
+struct NightPanel<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                ZStack {
+                    Palette.night
+                    RadialGradient(colors: [Palette.glowTwo.opacity(0.34), .clear], center: UnitPoint(x: 0.7, y: 0), startRadius: 0, endRadius: 320)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.09)))
+            .foregroundStyle(.white)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// A card's drawing. It is shown the way a web page shows a picture, so it can neither run script nor load anything.
+struct DrawingView: UIViewRepresentable {
+    let svg: String
+    /// Full screen: pinch to zoom and pan
+    var zoomable = false
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
+        view.scrollView.isScrollEnabled = zoomable
+        view.scrollView.bouncesZoom = true
+        view.scrollView.showsHorizontalScrollIndicator = false
+        view.scrollView.showsVerticalScrollIndicator = false
+        view.isUserInteractionEnabled = zoomable
+        // Hidden until drawn, then faded in, so there is no blank flash while it loads
+        view.alpha = 0
+        view.navigationDelegate = context.coordinator
+        return view
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        private var loaded: String?
+
+        /// Loads only when the drawing changes, so a redraw of the card does not flash it
+        func load(_ html: String, into view: WKWebView) {
+            guard html != loaded else { return }
+            loaded = html
+            view.alpha = 0
+            view.loadHTMLString(html, baseURL: nil)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            UIView.animate(withDuration: 0.25) { webView.alpha = 1 }
+        }
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        let encoded = Data(svg.utf8).base64EncodedString()
+        let scale = zoomable ? "initial-scale=1,minimum-scale=1,maximum-scale=5,user-scalable=yes" : "initial-scale=1,user-scalable=no"
+        let html = """
+        <!doctype html><meta name="viewport" content="width=device-width,\(scale)">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+        <style>html,body{margin:0;height:100%;background:transparent}img{display:block;width:100%;height:100%;object-fit:contain}</style>
+        <img alt="" src="data:image/svg+xml;base64,\(encoded)">
+        """
+        context.coordinator.load(html, into: view)
+    }
+
+    /// Width over height, from the drawing's viewBox (or its width and height). Near square when unknown.
+    static func aspect(of svg: String) -> CGFloat {
+        func number(_ pattern: String) -> [CGFloat] {
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let m = re.firstMatch(in: svg, range: NSRange(svg.startIndex..., in: svg)),
+                  let r = Range(m.range(at: 1), in: svg) else { return [] }
+            return svg[r].split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }.map { CGFloat($0) }
+        }
+        let box = number(#"viewBox\s*=\s*"([^"]+)""#)
+        if box.count == 4, box[2] > 0, box[3] > 0 { return box[2] / box[3] }
+        let w = number(#"\swidth\s*=\s*"([\d.]+)""#), h = number(#"\sheight\s*=\s*"([\d.]+)""#)
+        if let w = w.first, let h = h.first, w > 0, h > 0 { return w / h }
+        return 1.1
+    }
+}
+
+/// A drawing on a card: as wide as the card, true to its shape, and opened full screen with a tap.
+struct CardDrawing: View {
+    @ViewBuilder
+    private func sized(_ view: DrawingView) -> some View {
+        if let height {
+            view.frame(maxWidth: .infinity).frame(height: height)
+        } else {
+            view.aspectRatio(DrawingView.aspect(of: svg), contentMode: .fit).frame(maxWidth: .infinity)
+        }
+    }
+
+    let svg: String
+    /// A set height (the drawing fits inside it, true to its shape), or nil to be as wide as the card
+    var height: CGFloat? = nil
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            sized(DrawingView(svg: svg))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Palette.muted)
+                        .padding(7)
+                        .background(.regularMaterial, in: Circle())
+                        .padding(4)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Drawing. Open full screen")
+        .fullScreenCover(isPresented: $open) {
+            ZStack(alignment: .topTrailing) {
+                Palette.card.ignoresSafeArea()
+                DrawingView(svg: svg, zoomable: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 56)
+                CloseButton { open = false }
+                    .padding(16)
+            }
+            .overlay(alignment: .bottom) {
+                Text("Pinch to zoom").font(.footnote).foregroundStyle(Palette.muted).padding(.bottom, 18)
+            }
+        }
+    }
+}
+
+/// Progress as one bar per item, like stories.
+struct Segments: View {
+    let count: Int
+    let done: Int
+    var misses: [Bool] = []
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<count, id: \.self) { i in
+                Capsule()
+                    .fill(i < done ? (i < misses.count && misses[i] ? Palette.orange : Palette.main) : Palette.edge)
+                    .overlay(alignment: .leading) {
+                        if i == done {
+                            GeometryReader { g in Capsule().fill(Palette.main.opacity(0.35)).frame(width: g.size.width * 0.35) }
+                        }
+                    }
+                    .frame(height: 4)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: done)
+        .accessibilityElement()
+        .accessibilityLabel("\(done) of \(count) done")
+    }
+}
+
+struct ModePill: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.bold)).textCase(.uppercase).kerning(0.4)
+            .foregroundStyle(Palette.muted)
+            .padding(.horizontal, 13).padding(.vertical, 7)
+            .background(Palette.card, in: Capsule())
+            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+    }
+}
+
+struct CloseButton: View {
+    var label = "Close"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 40, height: 40)
+                .background(Palette.card, in: Circle())
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+/// A coloured line of feedback.
+struct NoteView: View {
+    let text: String
+    var ok = true
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(ok ? Palette.greenInk : Palette.redInk)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ok ? Palette.greenSoft : Palette.redSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}

@@ -1,0 +1,276 @@
+import Foundation
+import Observation
+
+/// One step of play, shown full screen over the map.
+enum Step: Equatable {
+    case feed(Round)
+    case check(Round)
+    case exam(MapNode, [Question])
+    case examDone(MapNode, ExamResult)
+    case done
+}
+
+struct Session: Identifiable, Equatable {
+    let id = UUID()
+    var step: Step
+}
+
+/// A line of feedback after opening or restoring a file.
+struct Notice: Equatable {
+    var text: String
+    var ok: Bool
+}
+
+/// One course: its question bank, its cards and its own study record.
+struct Course: Identifiable, Equatable {
+    /// The course folder's name, or "local" for files opened one at a time
+    var id: String
+    var bank: Bank?
+    var pack: Pack?
+    var study: Study
+    /// Came from the linked folder
+    var linked: Bool
+
+    var title: String { pack?.subject ?? bank?.name ?? id }
+    var ready: Bool { bank != nil && pack != nil }
+}
+
+@MainActor @Observable
+final class AppModel {
+    private(set) var courses: [Course] = []
+    private(set) var currentID: String
+    private(set) var readFailed = false
+    var session: Session?
+    var notice: Notice?
+    /// The linked folder's name, nil when none is linked
+    private(set) var folderName: String?
+    private(set) var syncing = false
+
+    private let base: URL
+    private var stores: [String: Storage] = [:]
+    private let folder: StudyFolder
+    private static let currentKey = "currentCourse"
+    private static let coursesKey = "linkedCourses"
+    static let local = "local"
+
+    init(folder: StudyFolder = StudyFolder()) {
+        self.folder = folder
+        base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("StudyStudio", isDirectory: true)
+        currentID = UserDefaults.standard.string(forKey: Self.currentKey) ?? Self.local
+        folderName = folder.name
+
+        // Files opened one at a time live in the app's own folder, as before courses existed
+        let localStore = Storage(folder: base)
+        stores[Self.local] = localStore
+        let loaded = localStore.load()
+        readFailed = loaded.readFailed
+        var list: [Course] = []
+        // Courses from the linked folder, as last seen, so the app opens offline
+        for id in UserDefaults.standard.stringArray(forKey: Self.coursesKey) ?? [] {
+            let l = store(id).load()
+            list.append(Course(id: id, bank: l.bank, pack: l.pack, study: l.study, linked: true))
+        }
+        if loaded.bank != nil || loaded.pack != nil || !loaded.study.results.isEmpty || list.isEmpty {
+            list.insert(Course(id: Self.local, bank: loaded.bank, pack: loaded.pack, study: loaded.study, linked: false), at: 0)
+        }
+        courses = list
+        if !courses.contains(where: { $0.id == currentID }) { currentID = courses.first?.id ?? Self.local }
+        refreshFolder()
+    }
+
+    private func store(_ id: String) -> Storage {
+        if let s = stores[id] { return s }
+        let safe = id.replacingOccurrences(of: "/", with: "-")
+        let s = Storage(folder: base.appendingPathComponent("courses", isDirectory: true).appendingPathComponent(safe, isDirectory: true))
+        stores[id] = s
+        return s
+    }
+
+    // MARK: The current course
+
+    private var index: Int? { courses.firstIndex { $0.id == currentID } }
+    var current: Course? { index.map { courses[$0] } }
+    var bank: Bank? { current?.bank }
+    var pack: Pack? { current?.pack }
+    var study: Study { current?.study ?? .empty }
+    var now: Millis { nowMillis() }
+
+    var nodes: [MapNode] {
+        guard let bank, let pack else { return [] }
+        return buildMap(bank, pack)
+    }
+
+    func select(_ id: String) {
+        guard courses.contains(where: { $0.id == id }) else { return }
+        currentID = id
+        notice = nil
+        UserDefaults.standard.set(id, forKey: Self.currentKey)
+    }
+
+    /// Changes the current course, creating the local one if files are opened one at a time with none there.
+    private func update(_ id: String, _ change: (inout Course) -> Void) {
+        if let i = courses.firstIndex(where: { $0.id == id }) {
+            change(&courses[i])
+        } else {
+            var c = Course(id: id, bank: nil, pack: nil, study: .empty, linked: id != Self.local)
+            change(&c)
+            courses.append(c)
+        }
+    }
+
+    private func keep(_ next: Study, course id: String? = nil) {
+        let id = id ?? currentID
+        update(id) { $0.study = next }
+        store(id).saveStudy(next)
+        if courses.first(where: { $0.id == id })?.linked == true { folder.write(next, course: id) }
+    }
+
+    // MARK: Linked folder
+
+    func linkFolder(_ url: URL) {
+        do {
+            try folder.link(url)
+            folderName = folder.name
+            refreshFolder(announce: true)
+        } catch {
+            notice = Notice(text: "That folder could not be linked. Try choosing it again.", ok: false)
+        }
+    }
+
+    func unlinkFolder() {
+        folder.unlink()
+        folderName = nil
+        notice = Notice(text: "Folder unlinked. Your courses and progress stay on this device.", ok: true)
+    }
+
+    /// Loads every course's bank, packs and every device's progress from the linked folder.
+    func refreshFolder(announce: Bool = false) {
+        guard folder.url != nil, !syncing else { return }
+        syncing = true
+        folder.load { [weak self] found in
+            guard let self else { return }
+            self.syncing = false
+            guard let found else { return }
+            var problems: [String] = []
+            for c in found where c.bank != nil || c.pack != nil || c.study != nil {
+                self.update(c.id) { course in
+                    course.linked = true
+                    if let b = c.bank, b != course.bank { course.bank = b; self.store(c.id).saveBank(b) }
+                    if let p = c.pack, p != course.pack { course.pack = p; try? self.store(c.id).savePack(p) }
+                }
+                if let other = c.study {
+                    let mine = self.courses.first { $0.id == c.id }?.study ?? .empty
+                    let merged = mergeStudy(mine, other)
+                    if merged != mine { self.keep(merged, course: c.id) }
+                }
+                problems += c.problems
+            }
+            let ids = found.filter { $0.bank != nil || $0.pack != nil }.map(\.id)
+            UserDefaults.standard.set(ids, forKey: Self.coursesKey)
+            // Leave out an empty local course once real ones are here
+            if !ids.isEmpty, let local = self.courses.first(where: { $0.id == Self.local }),
+               local.bank == nil, local.pack == nil, local.study.results.isEmpty {
+                self.courses.removeAll { $0.id == Self.local }
+            }
+            if !self.courses.contains(where: { $0.id == self.currentID }) || self.current?.ready == false,
+               let first = self.courses.first(where: \.ready) {
+                self.select(first.id)
+            }
+            if let problem = problems.first {
+                self.notice = Notice(text: problem, ok: false)
+            } else if announce {
+                let ready = found.filter { $0.bank != nil && $0.pack != nil }
+                self.notice = ready.isEmpty
+                    ? Notice(text: "Linked \(self.folderName ?? "the folder"), but no course has both a question bank and study packs yet.", ok: false)
+                    : Notice(text: "Linked \(self.folderName ?? "the folder"): \(ready.count) \(ready.count == 1 ? "course" : "courses") (\(ready.map(\.name).joined(separator: ", "))).", ok: true)
+            }
+        }
+    }
+
+    // MARK: Play
+
+    func play(_ node: MapNode) {
+        guard let bank else { return }
+        if node.kind == .stage, let topic = node.topic {
+            go(.feed(stageRound(topic, bank, study, now)))
+        } else if node.kind != .stage {
+            go(.exam(node, pickExam(bank, node, study)))
+        }
+    }
+
+    func playCurrent() {
+        let nodes = self.nodes
+        let status = statusOf(nodes, study, now)
+        if let node = nodes.first(where: { status[$0.id]?.current == true }) { play(node) } else { close() }
+    }
+
+    func go(_ step: Step) {
+        if session == nil { session = Session(step: step) } else { session?.step = step }
+    }
+
+    func close() { session = nil }
+
+    /// Records the round's check answer and returns the study record after it.
+    @discardableResult
+    func finish(_ round: Round, right: Bool, sure: Bool) -> Study {
+        guard let q = round.question else { return study }
+        let next = finishRound(study, round, CheckResult(topic: round.topic.topic, questionId: q.id, right: right, sure: sure, at: now))
+        keep(next)
+        return next
+    }
+
+    func afterCheck() {
+        if roundsToday(study, now) == dailyGoal { go(.done) } else { close() }
+    }
+
+    func recordExam(_ node: MapNode, _ result: ExamResult) {
+        keep(finishExam(study, result))
+        go(.examDone(node, result))
+    }
+
+    // MARK: Single files, for the current course
+
+    func openQuestionFile(_ data: Data) {
+        guard let b = readQuestionFile(data) else {
+            notice = Notice(text: "That is not a Test Prep Studio question file.", ok: false)
+            return
+        }
+        let id = current?.linked == true ? Self.local : currentID
+        update(id) { $0.bank = b }
+        store(id).saveBank(b)
+        select(id)
+        notice = Notice(text: "Opened \(b.name): \(b.questions.count) questions.", ok: true)
+    }
+
+    func openPack(_ data: Data) {
+        switch readPackFile(data) {
+        case .problem(let problem):
+            notice = Notice(text: problem, ok: false)
+        case .pack(let p):
+            let id = current?.linked == true ? Self.local : currentID
+            let opened = "Opened \(p.subject): \(p.topics.count) topics."
+            update(id) { $0.pack = p }
+            select(id)
+            do {
+                try store(id).savePack(p)
+                notice = Notice(text: opened, ok: true)
+            } catch {
+                notice = Notice(text: "\(opened) This device could not keep it, so open it again next time.", ok: false)
+            }
+        }
+    }
+
+    func restore(_ data: Data) {
+        guard let backup = readProgressFile(data) else {
+            notice = Notice(text: "That is not a Study Studio backup.", ok: false)
+            return
+        }
+        let merged = mergeStudy(study, backup)
+        let added = merged.results.count - study.results.count
+        keep(merged)
+        notice = Notice(text: "Restored into \(current?.title ?? "this course"): \(added) \(added == 1 ? "answer" : "answers") added.", ok: true)
+    }
+
+    func backup() -> Data { progressFile(study, now) }
+}
