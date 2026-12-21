@@ -170,7 +170,9 @@ final class StudyFolder {
             }
             pack = joined
         }
-        let study = studies.isEmpty ? nil : studies.dropFirst().reduce(studies[0], mergeStudy)
+        // Each device's file may come from an older version without units: resolve them before merging
+        let resolved = bank.map { b in studies.map { resolveUnits($0, b) } } ?? studies
+        let study = resolved.isEmpty ? nil : resolved.dropFirst().reduce(resolved[0], mergeStudy)
         return CourseContents(name: dir.lastPathComponent, bank: bank, pack: pack, study: study, problems: problems, packFiles: packs.count)
     }
 

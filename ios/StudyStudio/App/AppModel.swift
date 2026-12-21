@@ -179,7 +179,10 @@ final class AppModel {
                 }
                 if let other = c.study {
                     let mine = self.courses.first { $0.id == c.id }?.study ?? .empty
-                    let merged = mergeStudy(mine, other)
+                    // Older files have only topic names: resolve both sides first, as the web app does, so the same
+                    // answer is never counted twice
+                    let bank = self.courses.first { $0.id == c.id }?.bank
+                    let merged = mergeStudy(bank.map { resolveUnits(mine, $0) } ?? mine, bank.map { resolveUnits(other, $0) } ?? other)
                     if merged != mine { self.keep(merged, course: c.id) }
                 }
                 problems += c.problems
@@ -312,7 +315,7 @@ final class AppModel {
                 : "That is not a Study Studio backup.", ok: false)
             return
         }
-        let merged = mergeStudy(study, backup)
+        let merged = mergeStudy(study, bank.map { resolveUnits(backup, $0) } ?? backup)
         let added = merged.results.count - study.results.count
         keep(merged)
         notice = Notice(text: "Restored into \(current?.title ?? "this course"): \(added) \(added == 1 ? "answer" : "answers") added.", ok: true)

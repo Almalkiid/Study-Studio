@@ -356,6 +356,17 @@ final class RecommendationTests: XCTestCase {
         XCTAssertEqual(mergeStudy(merged, other), merged)
     }
 
+    func testAnOlderFileWithoutUnitsDoesNotDoubleAnswers() {
+        // An answer saved by an older version: no unit and no card list, on this device and in the folder
+        var old = pass
+        old.results = old.results.map { var r = $0; r.unit = nil; r.shown = nil; return r }
+        old.shown = []
+        let mine = resolveUnits(old, mapBank)
+        XCTAssertEqual(mergeStudy(mine, resolveUnits(old, mapBank)).results.count, 1)
+        // Without resolving first, the same answer would be counted twice
+        XCTAssertEqual(mergeStudy(mine, old).results.count, 2)
+    }
+
     func testSameMillisecondAnswersOnTwoDevicesBothStay() {
         let r = CheckResult(topic: "Apples", questionId: "q1", right: true, sure: true, at: 1000)
         let a = Study(results: [r]), b = Study(results: [CheckResult(topic: "Apples", questionId: "q1", right: false, sure: true, at: 1000)])
