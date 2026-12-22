@@ -176,10 +176,8 @@ struct FeedView: View {
             if i + 1 < cards.count {
                 Button { if gate.pass() { goTo(i + 1) } } label: {
                     Label("Next card", systemImage: "chevron.down")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.muted)
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .buttonStyle(.main)
                 .transition(.opacity)
             } else {
                 Button { if gate.pass() { model.ask([round]) } } label: {
@@ -201,12 +199,7 @@ struct FeedView: View {
             picks.append(choice)
             if card.kind != .explain && choice != card.answer { cards.append(card) }
         }
-        if i + 1 < cards.count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
-                // Only move on by itself if the person has not already scrolled or started the explanation
-                if visible == i && Speaker.shared.text == nil { goTo(i + 1) }
-            }
-        }
+        // The card stays until the person moves on, so there is time to read why
     }
 
     private func goTo(_ i: Int) {
@@ -401,7 +394,9 @@ struct FitOrScroll<Content: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: reveal) { _, _ in
+                // Also at first: a card that fitted until its explanation came starts scrolling only now
+                .onChange(of: reveal, initial: true) { _, now in
+                    guard now != nil else { return }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         withAnimation(.spring(duration: 0.5)) { proxy.scrollTo("end", anchor: .bottom) }
                     }
