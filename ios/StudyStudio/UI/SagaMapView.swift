@@ -6,6 +6,8 @@ struct SagaMapView: View {
     let proxy: ScrollViewProxy
     /// On two pages the stop's details go on the right page instead of a sheet across the fold
     var onPick: ((MapNode) -> Void)? = nil
+    /// The map has a scrolling window of its own, so it always opens at the stop reached
+    var window = false
     @State private var selected: MapNode?
     @Environment(\.dynamicTypeSize) private var type
 
@@ -28,8 +30,8 @@ struct SagaMapView: View {
             }
         }
         .onAppear {
-            // On one page, the day opens at the top, where the goal and the one-minute start are
-            guard let current, onPick != nil || model.quickStart == nil else { return }
+            // On one long page, the day opens at the top, where the goal and the one-minute start are
+            guard let current, onPick != nil || window || model.quickStart == nil else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(current.id, anchor: .center) }
         }
         // The current stop moves when a stage is passed or progress arrives from another device

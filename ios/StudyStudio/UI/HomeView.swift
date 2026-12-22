@@ -14,6 +14,8 @@ struct HomeView: View {
     @State private var showPlan = false
     @State private var showSettings = false
     @State private var exporting = false
+    @State private var showGoal = false
+    @Environment(\.dynamicTypeSize) private var type
     /// The stop shown on the right page, on two pages
     @State private var stop: MapNode?
 
@@ -52,21 +54,47 @@ struct HomeView: View {
                     }
                     .background(alignment: .top) { backdrop }
                 } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(spacing: 16) {
-                                side(book: false)
-                                if model.current?.ready == true {
-                                    SagaMapView(proxy: proxy).id(model.currentID).transition(.opacity)
+                    Group {
+                        if model.current?.ready == true && !type.isAccessibilitySize {
+                            // One page: the top stays put and the map scrolls in its own window, opening at the stop reached
+                            VStack(spacing: 12) {
+                                VStack(spacing: 10) { compactTop }
+                                    .padding(.horizontal, 18)
+                                ScrollViewReader { proxy in
+                                    ScrollView {
+                                        SagaMapView(proxy: proxy, window: true).id(model.currentID).transition(.opacity)
+                                    }
+                                    .scrollIndicators(.hidden)
+                                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                                    .padding(.horizontal, 18).padding(.bottom, 12)
                                 }
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 32)
                             .frame(maxWidth: 600)
                             .frame(maxWidth: .infinity)
+                            .background(alignment: .top) { backdrop }
+                        } else {
+                            ScrollViewReader { proxy in
+                                ScrollView {
+                                    VStack(spacing: 16) {
+                                        side(book: false)
+                                        if model.current?.ready == true {
+                                            SagaMapView(proxy: proxy).id(model.currentID).transition(.opacity)
+                                        }
+                                    }
+                                    .padding(.horizontal, 18)
+                                    .padding(.bottom, 32)
+                                    .frame(maxWidth: 600)
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .background(alignment: .top) { backdrop }
+                                .scrollIndicators(.hidden)
+                            }
                         }
-                        .background(alignment: .top) { backdrop }
-                        .scrollIndicators(.hidden)
+                    }
+                    .sheet(isPresented: $showGoal) {
+                        ScrollView { GoalPanel(study: model.study, now: model.now).padding(20) }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
                     }
                     // On two pages the settings go on the right page, so they never sit across the fold
                     .sheet(isPresented: $showSettings) {
@@ -206,6 +234,52 @@ struct HomeView: View {
             }
             CourseSummary(course: course, bank: bank)
         }
+    }
+
+    /// Above the map window on one page: the title, a slim line for today and two small buttons.
+    @ViewBuilder
+    private var compactTop: some View {
+        header
+        Button { showGoal = true } label: {
+            let today = roundsToday(model.study, model.now)
+            Row(spacing: 12) {
+                Text("\(min(today, dailyGoal))/\(dailyGoal) today")
+                    .font(.subheadline.weight(.bold)).foregroundStyle(Palette.text)
+                Spacer(minLength: 0)
+                HabitView(days: studyDays(model.study, model.now))
+            }
+            .padding(.vertical, 10).padding(.horizontal, 14)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.edge, lineWidth: 2).allowsHitTesting(false))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityHint("Shows today's goal")
+        HStack(spacing: 10) {
+            if let quick = model.quickStart {
+                chip("One minute", label: "Start with just one minute") { Guide(size: 28) } action: { model.playRound(quick) }
+            }
+            chip("My plan", label: "My plan. \(planHint)") {
+                Image(systemName: "list.number").foregroundStyle(Palette.accent)
+            } action: { showPlan = true }
+        }
+        if model.readFailed {
+            NoteView(text: "Your saved progress could not be read. Nothing will be saved until you reopen the app.", ok: false)
+        }
+        if let notice = model.notice, !showFiles { NoteView(text: notice.text, ok: notice.ok) }
+    }
+
+    private func chip<Icon: View>(_ title: String, label: String, @ViewBuilder icon: () -> Icon, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                icon()
+                Text(title).font(.subheadline.weight(.bold)).foregroundStyle(Palette.text).lines(1)
+            }
+            .padding(.vertical, 6).padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Palette.violetSoft, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(label)
     }
 
     private func reveal(_ id: String, _ proxy: ScrollViewProxy) {

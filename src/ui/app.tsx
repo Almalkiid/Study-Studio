@@ -396,7 +396,17 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
     });
     const fixes = fixRounds(pack, bank, study, now);
     const quick = !answeredToday(study, now) && quickRound(nodes, status, bank, study, now);
-    const showOnMap = () => document.querySelector(".node.current")?.scrollIntoView({ block: "center" });
+    // The map scrolls in its own window: it opens at the stop reached, and "Find on map" brings it back there
+    const saga = useRef<HTMLDivElement>(null);
+    const centre = (smooth: boolean) => {
+        const box = saga.current, node = box?.querySelector<HTMLElement>(".node.current");
+        if (!box || !node) return;
+        const b = box.getBoundingClientRect(), n = node.getBoundingClientRect();
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        box.scrollBy({ top: n.top - b.top - (box.clientHeight - n.height) / 2, behavior: smooth && !still ? "smooth" : "auto" });
+    };
+    useEffect(() => centre(false), [current?.id]);
+    const showOnMap = () => { saga.current?.scrollIntoView({ block: "nearest" }); centre(true); };
     const reason = (n: MapNode) => {
         const st = status.get(n.id)!;
         if (st.progress && st.progress.state !== "new") return st.progress.reason;
@@ -427,7 +437,7 @@ function SagaMap({ subject, bank, study, pack, onPlay, onRound, onFix, onCase }:
                 </button>)}
             </details>
         )}
-        <div class="saga" onClick={(e) => { if (!(e.target as Element).closest(".stop")) setOpen(null); }}>
+        <div class="saga" ref={saga} onClick={(e) => { if (!(e.target as Element).closest(".stop")) setOpen(null); }}>
             {!current && <p class="note centred">{nodes.some((n) => n.playable)
                 ? "All available stops cleared. You can replay any passed stage." : "This pack has no topics matching your question file."}</p>}
             {worlds.map((w) => {

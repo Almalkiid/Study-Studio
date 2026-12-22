@@ -112,7 +112,8 @@
 /* The saga map: worlds are sections, areas are units, stops are topics, bosses, towers and the castle */
 .map-page { padding-bottom: 80px; }
 /* The map climbs: World 1 sits at the bottom and the castle at the top, so every list below runs bottom to top. */
-.saga { display: flex; flex-direction: column-reverse; gap: 22px; }
+.saga { display: flex; flex-direction: column-reverse; gap: 22px; max-height: min(78vh, 880px); overflow-y: auto; overscroll-behavior: contain; border-radius: 28px; scrollbar-width: thin; }
+.saga > * { flex-shrink: 0; }
 .saga > .note { order: 1; }
 .world { --w: #3fae5a; --w-top: #6fd884; --w-edge: #26803d; --w-ink: #1c6b31; --w-soft: #e3f7e6; --ground: #eaf8e4;
     position: relative; overflow: hidden; border-radius: 28px; padding: 34px 14px 16px;
