@@ -9,6 +9,7 @@ import UIKit
 ///       Question banks/   a Test Prep Studio question file (.json)
 ///       Study packs/      card packs (.json), one or many, joined into one
 ///       Progress/         one progress file per device; every device reads them all and merges
+///       Recordings/       cards read aloud (.m4a), each named by its text; copied to the device in the background
 ///     Another course/
 ///       …
 ///
@@ -81,10 +82,37 @@ final class StudyFolder {
             defer { if scoped { root.stopAccessingSecurityScopedResource() } }
             let result = Self.courseFolders(in: root).map(Self.readCourse)
             DispatchQueue.main.async { completion(result) }
+            Self.copyRecordings(from: root)
         }
     }
 
     private static let parts = ["Question banks", "Study packs", "Progress"]
+
+    /// Where this device keeps the recordings of every course
+    static let recordings = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("StudyStudio/recordings", isDirectory: true)
+    /// Apart from the main queue, so a long first download never holds up courses or progress
+    private static let recordingQueue = DispatchQueue(label: "study-recordings", qos: .utility)
+
+    private static func size(_ u: URL) -> Int? { (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
+
+    /// Copies recordings this device does not have yet, or that were made again since.
+    private static func copyRecordings(from root: URL) {
+        recordingQueue.async {
+            let scoped = root.startAccessingSecurityScopedResource()
+            defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+            let fm = FileManager.default
+            try? fm.createDirectory(at: recordings, withIntermediateDirectories: true)
+            for dir in courseFolders(in: root) {
+                for file in files("m4a", in: dir.appendingPathComponent("Recordings")) {
+                    let kept = recordings.appendingPathComponent(file.lastPathComponent)
+                    if let have = size(kept), have == size(file) ?? have { continue }
+                    guard let data = readData(file) else { continue }
+                    try? data.write(to: kept, options: .atomic)
+                }
+            }
+        }
+    }
 
     private static func isDirectory(_ u: URL) -> Bool {
         (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
@@ -100,7 +128,9 @@ final class StudyFolder {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    private static func jsonFiles(in dir: URL) -> [URL] {
+    private static func jsonFiles(in dir: URL) -> [URL] { files("json", in: dir) }
+
+    private static func files(_ kind: String, in dir: URL) -> [URL] {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: []) else { return [] }
         return items.compactMap { item -> URL? in
@@ -109,9 +139,9 @@ final class StudyFolder {
             if name.hasPrefix("."), name.hasSuffix(".icloud") {
                 let real = dir.appendingPathComponent(String(name.dropFirst().dropLast(".icloud".count)))
                 try? fm.startDownloadingUbiquitousItem(at: real)
-                return real.pathExtension.lowercased() == "json" ? real : nil
+                return real.pathExtension.lowercased() == kind ? real : nil
             }
-            return item.pathExtension.lowercased() == "json" ? item : nil
+            return item.pathExtension.lowercased() == kind ? item : nil
         }
         .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
